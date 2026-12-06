@@ -13,8 +13,10 @@
   "scripts": {
     "lattice": "bun src/apps/cli/main.ts",
     "serve": "bun src/apps/server/main.ts",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "typecheck": "tsc --noEmit && bun run --cwd src/apps/web typecheck",
+    "test": "bun test",
+    "build:web": "bun run --cwd src/apps/web build",
+    "build": "bun run build:web && bun build src/apps/server/main.ts --target=bun --outfile=dist/server/main.js && bun build src/apps/cli/main.ts --target=bun --outfile=dist/cli/main.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -25,5 +27,8 @@
     "@types/n3": "1.26.6",
     "@types/node": "24.19.4",
     "typescript": "5.9.3"
-  }
+  },
+  "workspaces": [
+    "src/apps/web"
+  ]
 }
