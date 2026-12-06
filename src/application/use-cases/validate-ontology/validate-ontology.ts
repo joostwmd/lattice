@@ -3,7 +3,7 @@ import type { Result } from "../../execution/result.js";
 import { UseCase } from "../../execution/use-case.js";
 import type { OntologyRepository } from "../../ports/ontology-repository.js";
 import { maxValidationBytes, type OntologyValidator } from "../../ports/ontology-validator.js";
-import { validateOntologyQuerySchema, type ValidateFailure, type ValidateOntologyQuery, type ValidateOntologyView } from "./contract.js";
+import { ValidationRunError, validateOntologyQuerySchema, type ValidateFailure, type ValidateOntologyQuery, type ValidateOntologyView } from "./contract.js";
 
 interface Dependencies {
   readonly repository: OntologyRepository;
@@ -25,7 +25,13 @@ export class ValidateOntology extends UseCase<typeof validateOntologyQuerySchema
       return { ok: false, error: new LatticeError({ code: "REVISION_CONFLICT" }) };
     }
     const report = await this.dependencies.validator.check({ document });
-    if (!report.ok) return report;
+    if (!report.ok) {
+      const { code } = report.error;
+      if (code === "VALIDATOR_TIMEOUT" || code === "VALIDATOR_FAILED" || code === "VALIDATOR_UNAVAILABLE") {
+        return { ok: false, error: new ValidationRunError({ code, revision, cause: report.error }) };
+      }
+      return report;
+    }
     return { ok: true, value: { ...report.value, revision } };
   }
 }
