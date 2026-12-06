@@ -4,11 +4,13 @@
     "lib": ["ES2024"],
     "module": "NodeNext",
     "strict": true,
+    "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["apps/cli/**/*.ts", "src/**/*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["src/apps/web"]
 }

@@ -1,0 +1,160 @@
+import { afterEach, expect, test } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { FileOntologyRepository } from "../../../src/infrastructure/filesystem/file-ontology-repository.ts";
+import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
+import { resolveCredential } from "../../../src/apps/server/credential.ts";
+import { createLatticeServer } from "../../../src/apps/server/http.ts";
+
+const main = fileURLToPath(new URL("../../../src/apps/server/main.ts", import.meta.url));
+const store = readFileSync(new URL("../../../examples/online-store/.lattice/ontology.ttl", import.meta.url));
+const cleanup = [];
+
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "lattice-server-test-"));
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  const modelDir = join(root, "store", ".lattice");
+  const webDir = join(root, "dist", "web");
+  mkdirSync(modelDir, { recursive: true });
+  mkdirSync(webDir, { recursive: true });
+  const file = join(modelDir, "ontology.ttl");
+  writeFileSync(file, store);
+  writeFileSync(join(webDir, "index.html"), "<title>Lattice</title>");
+  return { root, modelDir, webDir, file };
+}
+
+async function listen({ modelDir, webDir }) {
+  const server = createLatticeServer({
+    dependencies: {
+      repository: new FileOntologyRepository({ modelDir }),
+      parser: new N3TurtleParser(),
+    },
+    project: "online store",
+    token: "test-token",
+    webDir,
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  cleanup.push(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+async function connect({ url, token }) {
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  }));
+  cleanup.push(() => client.close());
+  return client;
+}
+
+test("the public canvas and authenticated MCP client see the same fresh, read-only projection", async () => {
+  const project = fixture();
+  const url = await listen(project);
+  expect(await (await fetch(url)).text()).toBe("<title>Lattice</title>");
+  const client = await connect({ url, token: "test-token" });
+  const { tools } = await client.listTools();
+  expect(tools.map(tool => tool.name)).toEqual(["read_ontology"]);
+  expect(tools[0].annotations.readOnlyHint).toBe(true);
+  expect(tools[0].inputSchema.additionalProperties).toBe(false);
+  const extraInput = await client.callTool({ name: "read_ontology", arguments: { project: "another" } });
+  expect(extraInput.isError).toBe(true);
+  for (const bytes of [store, Buffer.concat([store, Buffer.from("\r\n# new revision\r\n")])]) {
+    writeFileSync(project.file, bytes);
+    const response = await fetch(`${url}/api/model`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const view = await response.json();
+    expect(view).toMatchObject({
+      schemaVersion: 1, project: "online store", revision: createHash("sha256").update(bytes).digest("hex"),
+      validation: "not-run",
+    });
+    expect(view.projection.classes.length).toBe(4);
+    const result = await client.callTool({ name: "read_ontology", arguments: {} });
+    expect(result.isError).toBe(false);
+    expect(result.structuredContent).toEqual(view);
+    expect(JSON.parse(result.content[0].text)).toEqual(view);
+    expect(readFileSync(project.file)).toEqual(bytes);
+    expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
+  }
+});
+
+test("model failures reach HTTP and MCP clients with the same public error", async () => {
+  const project = fixture();
+  const url = await listen(project);
+  const client = await connect({ url, token: "test-token" });
+  for (const [bytes, status, code] of [[Buffer.from("bad turtle"), 422, "INVALID_TURTLE"], [undefined, 404, "MODEL_MISSING"]]) {
+    if (bytes) writeFileSync(project.file, bytes);
+    else rmSync(project.file);
+    const response = await fetch(`${url}/api/model`);
+    expect(response.status).toBe(status);
+    const data = await response.json();
+    expect(data.error.code).toBe(code);
+    const result = await client.callTool({ name: "read_ontology" });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toEqual(data);
+    expect(JSON.parse(result.content[0].text)).toEqual(data);
+  }
+});
+
+test("only local hostnames and same-origin browser reads are accepted, and MCP always requires its token", async () => {
+  const url = await listen(fixture());
+  for (const headers of [{ Host: "example.com" }, { Origin: "https://example.com" }, { Origin: "http://localhost:9000" }]) {
+    expect((await fetch(`${url}/api/model`, { headers })).status).toBe(403);
+  }
+  const forwarded = { Host: "localhost:7654", Origin: "http://localhost:7654" };
+  expect((await fetch(`${url}/api/model`, { headers: forwarded })).status).toBe(200);
+  expect((await fetch(`${url}/api/model`, { method: "PUT" })).status).toBe(405);
+  expect((await fetch(`${url}/mcp`, { method: "POST" })).status).toBe(401);
+  expect((await fetch(`${url}/mcp`, { method: "POST", headers: { Authorization: "Bearer incorrect" } })).status).toBe(401);
+});
+
+test("startup generates a private per-process MCP credential", async () => {
+  const { root, modelDir } = fixture();
+  const env = { ...process.env, LATTICE_MODEL_DIR: modelDir, LATTICE_PORT: "0", TMPDIR: root };
+  for (const key of ["LATTICE_PROJECT_NAME", "LATTICE_LISTEN_HOST", "LATTICE_MCP_TOKEN", "LATTICE_MCP_TOKEN_FILE"]) delete env[key];
+  const child = spawn(process.execPath, [main], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  const exited = once(child, "exit");
+  cleanup.push(async () => { child.kill(); await exited; });
+  const [out, err] = await Promise.race([
+    Promise.all([once(child.stdout, "data"), once(child.stderr, "data")]),
+    exited.then(([code]) => { throw new Error(`Lattice exited during startup (${code})`); }),
+  ]);
+  const [, port] = /listening on 127\.0\.0\.1:(\d+)/.exec(out[0]);
+  const [, file] = /MCP bearer token file: (.+)/.exec(err[0]);
+  const token = readFileSync(file, "utf8").trim();
+  expect(token.length).toBeGreaterThan(32);
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  expect(out[0].toString() + err[0].toString()).not.toContain(token);
+  const client = await connect({ url: `http://127.0.0.1:${port}`, token });
+  expect((await client.callTool({ name: "read_ontology" })).structuredContent.project).toBe("store");
+});
+
+test("the configured credential file rotates privately and the configured bearer takes precedence", () => {
+  const { root, modelDir, webDir, file } = fixture();
+  const tokenFile = join(root, "mcp-token");
+  const options = { modelDir, webDir, tokenFile };
+  const first = resolveCredential(options);
+  const second = resolveCredential(options);
+  expect(second.token).not.toBe(first.token);
+  expect(readFileSync(tokenFile, "utf8").trim()).toBe(second.token);
+  expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+  expect(resolveCredential({ ...options, token: "explicit" })).toEqual({ token: "explicit" });
+  expect(readFileSync(tokenFile, "utf8").trim()).toBe(second.token);
+  expect(() => resolveCredential({ ...options, tokenFile: file })).toThrow();
+  expect(readFileSync(file)).toEqual(store);
+});

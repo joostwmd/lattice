@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ReadOntology } from "../../src/application/use-cases/read-ontology/read-ontology.js";
-import { LatticeError } from "../../src/domain/errors.js";
-import { FileOntologyRepository } from "../../src/infrastructure/filesystem/file-ontology-repository.js";
-import { N3TurtleParser } from "../../src/infrastructure/turtle/n3-turtle-parser.js";
+import { ReadOntology } from "../../application/use-cases/read-ontology/read-ontology.js";
+import { LatticeError } from "../../domain/errors.js";
+import { FileOntologyRepository } from "../../infrastructure/filesystem/file-ontology-repository.js";
+import { N3TurtleParser } from "../../infrastructure/turtle/n3-turtle-parser.js";
 
 const usage = "Usage: lattice read --project-root <path> or LATTICE_MODEL_DIR=<path> lattice read";
 

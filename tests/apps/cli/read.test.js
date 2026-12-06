@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const cli = fileURLToPath(new URL("../../../apps/cli/main.ts", import.meta.url));
+const cli = fileURLToPath(new URL("../../../src/apps/cli/main.ts", import.meta.url));
 const seed = readFileSync(new URL("../../../examples/online-store/.lattice/ontology.ttl", import.meta.url));
 const temporaryRoots = [];
 
