@@ -1,15 +1,20 @@
+import { LatestValidation } from "./canvas/latest-validation.js";
+import { ValidateOntology } from "../../application/use-cases/validate-ontology/validate-ontology.js";
+import type { OntologyValidator } from "../../application/ports/ontology-validator.js";
 import { Hono } from "hono";
 import { createMcpRoutes } from "../mcp/routes.js";
 import type { McpOptions } from "../mcp/server.js";
 import { getModel } from "./canvas/get-model.js";
 import { serveAssets } from "./canvas/serve-assets.js";
 
-interface ApiOptions extends McpOptions {
+interface ApiOptions extends Omit<McpOptions, "validate"> {
+  readonly validator: OntologyValidator;
   readonly token: string;
   readonly webDir: string;
 }
 
-export function createApiRoutes({ webDir, ...options }: ApiOptions) {
+export function createApiRoutes({ webDir, token, project, dependencies, validator }: ApiOptions) {
+  const latestValidation = new LatestValidation();
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     if (isLocalRequest(c.req.raw)) await next();
@@ -18,12 +23,17 @@ export function createApiRoutes({ webDir, ...options }: ApiOptions) {
     c.header("Cache-Control", "no-store");
   });
 
-  routes.route("/mcp", createMcpRoutes(options));
+  routes.route("/mcp", createMcpRoutes({
+    token, project, dependencies,
+    validate: ({ query }) => latestValidation.observe({
+      result: new ValidateOntology({ query, dependencies: { repository: dependencies.repository, validator } }).execute(),
+    }),
+  }));
   routes.use("*", async (c, next) => {
     if (c.req.method !== "GET") return c.body(null, 405, { Allow: "GET" });
     await next();
   });
-  routes.get("/api/model", () => getModel({ project: options.project, dependencies: options.dependencies }));
+  routes.get("/api/model", () => getModel({ project, dependencies, latestValidation }));
   routes.get("*", c => serveAssets({ pathname: c.req.path, webDir }));
   routes.onError((_error, c) => c.body(null, 500));
   return routes;

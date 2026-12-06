@@ -1,3 +1,4 @@
+import { LatticeError } from "../../../src/domain/errors.ts";
 import { afterEach, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -83,8 +84,10 @@ test("the public canvas and authenticated MCP client see the same fresh, read-on
     expect(view.projection.classes.length).toBe(4);
     const result = await client.callTool({ name: "read_ontology", arguments: {} });
     expect(result.isError).toBe(false);
-    expect(result.structuredContent).toEqual(view);
-    expect(JSON.parse(result.content[0].text)).toEqual(view);
+    const { latestValidation, ...read } = view;
+    expect(latestValidation).toBeNull();
+    expect(result.structuredContent).toEqual(read);
+    expect(JSON.parse(result.content[0].text)).toEqual(read);
     expect(readFileSync(project.file)).toEqual(bytes);
     expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
   }
@@ -189,5 +192,41 @@ test("MCP validation checks the requested revision and keeps logical findings in
   expect(completed.isError).toBe(false);
   expect(completed.structuredContent).toEqual({ project: "online store", revision, ...report });
   expect(documents).toEqual([store.toString()]);
-  expect((await (await fetch(url + "/api/model")).json()).validation).toBe("not-run");
+  const model = async () => (await (await fetch(url + "/api/model")).json());
+  const recorded = (await model()).latestValidation;
+  expect(recorded).toMatchObject({ state: "completed", report, revision });
+  await check("0".repeat(64));
+  expect((await model()).latestValidation).toEqual(recorded);
+  writeFileSync(project.file, store + "\n# new revision");
+  expect((await model()).latestValidation).toBeNull();
+});
+
+test("a late report stays off the new revision; a timeout and retry reach the canvas", async () => {
+  const project = fixture();
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const passed = { profile: "passed", consistency: "passed", classSatisfiability: "passed", findings: [], unsatisfiableClasses: [] };
+  let answer = finish.promise;
+  const validator = { async check() { started.resolve(); return answer; } };
+  const url = await listen({ ...project, validator });
+  const client = await connect({ url, token: "test-token" });
+  const check = () => client.callTool({ name: "validate_ontology", arguments: {} });
+  const model = async () => (await (await fetch(url + "/api/model")).json());
+  const late = check();
+  await started.promise;
+  writeFileSync(project.file, store + "\n# changed during check");
+  finish.resolve({ ok: true, value: passed });
+  await late;
+  expect((await model()).latestValidation).toBeNull();
+  answer = { ok: false, error: new LatticeError({ code: "VALIDATOR_TIMEOUT" }) };
+  expect((await check()).isError).toBe(true);
+  const timedOut = await model();
+  expect(timedOut.latestValidation).toMatchObject({
+    state: "failed", error: { code: "VALIDATOR_TIMEOUT" }, revision: timedOut.revision,
+  });
+  answer = { ok: true, value: passed };
+  await check();
+  const done = await model();
+  expect(done.latestValidation).toMatchObject({ state: "completed", revision: timedOut.revision, report: passed });
+  expect(done.latestValidation.checkId).not.toEqual(timedOut.latestValidation.checkId);
 });
