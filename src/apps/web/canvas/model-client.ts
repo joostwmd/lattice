@@ -1,9 +1,11 @@
+import { canvasValidationSchema, type CanvasValidation } from "../../api/canvas/validation-contract.js";
 import { z } from "zod";
 import type { ReadOntologyView } from "../../../application/use-cases/read-ontology/contract.js";
 
 export interface Model extends ReadOntologyView {
   readonly schemaVersion: 1;
   readonly project: string;
+  readonly latestValidation: CanvasValidation | null;
 }
 
 const modelSchema = z.object({
@@ -17,6 +19,7 @@ const modelSchema = z.object({
   }),
   coverageWarnings: z.array(z.string()),
   validation: z.literal("not-run"),
+  latestValidation: canvasValidationSchema.nullable(),
 }) satisfies z.ZodType<Model>;
 
 const failureSchema = z.object({
@@ -39,7 +42,7 @@ export async function fetchModel({ signal }: { readonly signal: AbortSignal }): 
     };
   }
   const parsed = modelSchema.safeParse(json);
-  if (!parsed.success) {
+  if (!parsed.success || (parsed.data.latestValidation && parsed.data.latestValidation.revision !== parsed.data.revision)) {
     return { state: "error", code: "INVALID_RESPONSE", message: "The server returned an unrecognized model format." };
   }
   return { state: "ready", model: parsed.data };

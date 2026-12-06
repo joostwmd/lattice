@@ -18,7 +18,8 @@ export function useModel() {
       if (request.signal.aborted) return;
       setSnapshot(previous =>
         previous.state === "ready" && next.state === "ready" &&
-        previous.model.revision === next.model.revision && previous.model.project === next.model.project
+        previous.model.revision === next.model.revision && previous.model.project === next.model.project &&
+        previous.model.latestValidation?.checkId === next.model.latestValidation?.checkId
           ? previous : next);
     } catch {
       if (!request.signal.aborted) {
