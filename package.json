@@ -13,6 +13,7 @@
   "scripts": {
     "lattice": "bun src/apps/cli/main.ts",
     "serve": "bun src/apps/server/main.ts",
+    "demo": "bun scripts/create-demo-project.ts",
     "typecheck": "tsc --noEmit && bun run --cwd src/apps/web typecheck",
     "test": "bun test",
     "build:web": "bun run --cwd src/apps/web build",

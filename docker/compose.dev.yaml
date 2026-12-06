@@ -1,0 +1,16 @@
+name: lattice
+services:
+  lattice:
+    extends:
+      file: compose.yaml
+      service: lattice
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    volumes:
+      - type: bind
+        source: ../examples/online-store/.lattice
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false

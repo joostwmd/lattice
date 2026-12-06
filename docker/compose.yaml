@@ -1,0 +1,19 @@
+services:
+  lattice:
+    image: lattice:dev
+    pull_policy: never
+    ports:
+      - "127.0.0.1:${LATTICE_HOST_PORT:-4310}:4310"
+    environment:
+      LATTICE_PROJECT_NAME: ${LATTICE_PROJECT_NAME:-online-store}
+      LATTICE_MCP_TOKEN: ${LATTICE_MCP_TOKEN:-}
+      LATTICE_MCP_TOKEN_FILE: /run/lattice/mcp-token
+    volumes:
+      - type: bind
+        source: ./.lattice
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /run/lattice:uid=1000,gid=1000,mode=0700
