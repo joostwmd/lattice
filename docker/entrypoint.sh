@@ -6,6 +6,6 @@ if [ "${1:-}" = serve ]; then
     echo "Usage: lattice serve" >&2
     exit 2
   fi
-  exec bun /app/dist/server/main.js
+  exec bun /app/dist/api/main.js
 fi
 exec bun /app/dist/cli/main.js "$@"

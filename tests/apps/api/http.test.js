@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { FileOntologyRepository } from "../../../src/infrastructure/filesystem/file-ontology-repository.ts";
 import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
 import { resolveCredential } from "../../../src/apps/mcp/credential.ts";
-import { createLatticeServer } from "../../../src/apps/server/http.ts";
+import { createApiRoutes } from "../../../src/apps/api/routes.ts";
 
-const main = fileURLToPath(new URL("../../../src/apps/server/main.ts", import.meta.url));
+const main = fileURLToPath(new URL("../../../src/apps/api/main.ts", import.meta.url));
 const store = readFileSync(new URL("../../../examples/online-store/.lattice/ontology.ttl", import.meta.url));
 const cleanup = [];
 
@@ -35,7 +35,7 @@ function fixture() {
 }
 
 async function listen({ modelDir, webDir, validator }) {
-  const server = createLatticeServer({
+  const routes = createApiRoutes({
     dependencies: {
       repository: new FileOntologyRepository({ modelDir }),
       parser: new N3TurtleParser(),
@@ -45,13 +45,9 @@ async function listen({ modelDir, webDir, validator }) {
     token: "test-token",
     webDir,
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  cleanup.push(() => new Promise(resolve => {
-    server.close(resolve);
-    server.closeAllConnections();
-  }));
-  return `http://127.0.0.1:${server.address().port}`;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: routes.fetch });
+  cleanup.push(() => server.stop(true));
+  return `http://127.0.0.1:${server.port}`;
 }
 
 async function connect({ url, token }) {
@@ -122,6 +118,22 @@ test("only local hostnames and same-origin browser reads are accepted, and MCP a
   expect((await fetch(`${url}/api/model`, { method: "PUT" })).status).toBe(405);
   expect((await fetch(`${url}/mcp`, { method: "POST" })).status).toBe(401);
   expect((await fetch(`${url}/mcp`, { method: "POST", headers: { Authorization: "Bearer incorrect" } })).status).toBe(401);
+});
+
+test("mounts MCP only at /mcp and retains method, challenge and response headers", async () => {
+  const url = await listen(fixture());
+  const denied = await fetch(url + "/mcp", { method: "POST" });
+  expect(denied.headers.get("www-authenticate")).toBe('Bearer realm="Lattice"');
+  for (const [path, method, status, allow] of [
+    ["/mcp", "GET", 405, "POST"], ["/mcp", "DELETE", 405, "POST"],
+    ["/api/model", "HEAD", 405, "GET"], ["/mcp/", "GET", 404, null],
+  ]) {
+    const response = await fetch(url + path, { method, headers: { Authorization: "Bearer test-token" } });
+    expect(response.status).toBe(status);
+    expect(response.headers.get("allow")).toBe(allow);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  }
 });
 
 test("startup generates a private per-process MCP credential", async () => {

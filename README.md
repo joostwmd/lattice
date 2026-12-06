@@ -95,7 +95,8 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | Location | Responsibility |
 | --- | --- |
 | `src/apps/cli/main.ts` | Select the project and invoke the typed read or validation use case. |
-| `src/apps/server/` | Serve the built assets, model endpoint and MCP tools over one HTTP listener. |
+| `src/apps/api/` | Start the project’s Bun listener, serve the canvas and model route, and mount MCP. |
+| `src/apps/mcp/` | Authenticate the Hono endpoint and expose read and validate as MCP tools. |
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
 | `src/application/` | Read and validation use cases, outbound ports, revision checks and the asserted projection. |

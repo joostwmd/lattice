@@ -3,7 +3,7 @@ import { FileOntologyRepository } from "../../infrastructure/filesystem/file-ont
 import { HermitOntologyValidator } from "../../infrastructure/hermit/hermit-ontology-validator.js";
 import { N3TurtleParser } from "../../infrastructure/turtle/n3-turtle-parser.js";
 import { resolveCredential } from "../mcp/credential.js";
-import { createLatticeServer } from "./http.js";
+import { createApiRoutes } from "./routes.js";
 
 function main() {
   const env = process.env;
@@ -17,7 +17,7 @@ function main() {
   const credential = resolveCredential({
     token: env.LATTICE_MCP_TOKEN, tokenFile: env.LATTICE_MCP_TOKEN_FILE, modelDir, webDir,
   });
-  const server = createLatticeServer({
+  const routes = createApiRoutes({
     dependencies: {
       repository: new FileOntologyRepository({ modelDir }),
       parser: new N3TurtleParser(),
@@ -27,11 +27,10 @@ function main() {
     token: credential.token,
     webDir,
   });
-  server.listen(port, host, () => {
-    if (credential.file) console.error(`MCP bearer token file: ${credential.file}`);
-    const address = server.address();
-    console.log(`Lattice listening on ${host}:${typeof address === "object" ? address?.port : port}`);
-  });
+  // Allow the validator's 15-second deadline to complete before Bun expires an idle request.
+  const server = Bun.serve({ port, hostname: host, fetch: routes.fetch, idleTimeout: 30 });
+  if (credential.file) console.error(`MCP bearer token file: ${credential.file}`);
+  console.log(`Lattice listening on ${host}:${server.port}`);
 }
 
 try {
