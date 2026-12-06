@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FileOntologyRepository } from "../../../src/infrastructure/filesystem/file-ontology-repository.ts";
 import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
-import { resolveCredential } from "../../../src/apps/server/credential.ts";
+import { resolveCredential } from "../../../src/apps/mcp/credential.ts";
 import { createLatticeServer } from "../../../src/apps/server/http.ts";
 
 const main = fileURLToPath(new URL("../../../src/apps/server/main.ts", import.meta.url));
