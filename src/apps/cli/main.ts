@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ValidateOntology } from "../../application/use-cases/validate-ontology/validate-ontology.js";
+import { validateCommand } from "./ontology/validate-command.js";
 import { HermitOntologyValidator } from "../../infrastructure/hermit/hermit-ontology-validator.js";
-import { ReadOntology } from "../../application/use-cases/read-ontology/read-ontology.js";
+import { readCommand } from "./ontology/read-command.js";
 import { LatticeError } from "../../domain/errors.js";
 import { FileOntologyRepository } from "../../infrastructure/filesystem/file-ontology-repository.js";
 import { N3TurtleParser } from "../../infrastructure/turtle/n3-turtle-parser.js";
@@ -54,18 +54,10 @@ async function main(input: CliInput): Promise<number> {
     return 2;
   }
   const repository = new FileOntologyRepository({ modelDir: invocation.modelDir });
-  const result = invocation.command === "validate"
-    ? await new ValidateOntology({
-      query: { expectedRevision: invocation.expectedRevision },
-      dependencies: { repository, validator: new HermitOntologyValidator() },
-    }).execute()
-    : await new ReadOntology({ query: {}, dependencies: { repository, parser: new N3TurtleParser() } }).execute();
-  if (!result.ok) {
-    console.error(JSON.stringify(result.error));
-    return result.error.code === "INVALID_USE_CASE_INPUT" ? 2 : 1;
+  if (invocation.command === "validate") {
+    return validateCommand({ repository, expectedRevision: invocation.expectedRevision, validator: new HermitOntologyValidator() });
   }
-  console.log(JSON.stringify(result.value, null, 2));
-  return "classSatisfiability" in result.value && result.value.classSatisfiability !== "passed" ? 1 : 0;
+  return readCommand({ repository, parser: new N3TurtleParser() });
 }
 
 try {
@@ -76,5 +68,5 @@ try {
 } catch (cause) {
   const error = cause instanceof LatticeError ? cause : new LatticeError({ code: process.argv[2] === "validate" ? "VALIDATE_ONTOLOGY_FAILED" : "READ_ONTOLOGY_FAILED", cause });
   console.error(JSON.stringify(error));
-  process.exitCode = 1;
+  process.exitCode = error.code === "INVALID_USE_CASE_INPUT" ? 2 : 1;
 }
