@@ -1,0 +1,65 @@
+// Run explicitly with: bun tests/infrastructure/hermit/docker-check.ts <local-image>
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const image = process.argv[2] ?? "lattice:dev";
+const seed = readFileSync(new URL("../../../examples/online-store/.lattice/ontology.ttl", import.meta.url), "utf8");
+const overlap = seed + ":Ebook rdfs:subClassOf :PhysicalProduct .\n";
+const asserted = overlap + ":book42 a owl:NamedIndividual, :Ebook .\n";
+const order = seed + `
+:hasCustomer a owl:ObjectProperty .
+:Customer a owl:Class .
+:Order a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :hasCustomer ; owl:someValuesFrom :Customer ] .
+:order1 a owl:NamedIndividual, :Order .
+`;
+const cardinality = '[ a owl:Restriction ; owl:onProperty :hasCustomer ; owl:maxCardinality "0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ]';
+const root = mkdtempSync(join(tmpdir(), "lattice-validation-"));
+const file = join(root, "ontology.ttl");
+
+function validate({ document, args = [], exit = 0 }: { readonly document: string; readonly args?: string[]; readonly exit?: number }) {
+  writeFileSync(file, document);
+  const invocation = spawnSync("docker", [
+    "run", "--rm", "--network", "none", "--mount", `type=bind,source=${root},target=/model,readonly`, image, "validate", ...args,
+  ], { encoding: "utf8", timeout: 30000 });
+  assert.equal(invocation.status, exit, invocation.stdout + invocation.stderr);
+  assert.equal(readFileSync(file, "utf8"), document);
+  assert.deepEqual(readdirSync(root), ["ontology.ttl"]);
+  if (!invocation.stdout.trim()) return JSON.parse(invocation.stderr);
+  const report = JSON.parse(invocation.stdout);
+  assert.equal(report.revision, createHash("sha256").update(document).digest("hex"));
+  return report;
+}
+
+try {
+  const clean = validate({ document: "\uFEFF" + seed.replaceAll("\n", "\r\n") });
+  assert.equal(clean.classSatisfiability, "passed");
+  assert.deepEqual(clean.unsatisfiableClasses, []);
+  const impossible = validate({ document: overlap, exit: 1 });
+  assert.equal(impossible.consistency, "passed");
+  assert.deepEqual(impossible.unsatisfiableClasses, ["https://example.com/store#Ebook"]);
+  const inconsistent = validate({ document: asserted, exit: 1 });
+  assert.equal(inconsistent.consistency, "failed");
+  assert.equal(inconsistent.classSatisfiability, "not-run");
+  assert.equal(inconsistent.unsatisfiableClasses, undefined);
+  assert.equal(validate({ document: asserted.replace("owl:disjointWith :PhysicalProduct", "rdfs:subClassOf :Product") }).consistency, "passed");
+  assert.equal(validate({ document: order }).consistency, "passed");
+  assert.equal(validate({ document: order + `:order1 a ${cardinality} .`, exit: 1 }).consistency, "failed");
+  const invalid = validate({ document: order + `:hasCustomer a owl:TransitiveProperty . :Order rdfs:subClassOf ${cardinality} .`, exit: 1 });
+  assert.equal(invalid.profile, "failed");
+  assert.equal(invalid.consistency, "not-run");
+  assert.equal(invalid.classSatisfiability, "not-run");
+  assert.equal(validate({ document: seed + ":Broken a", exit: 1 }).code, "INVALID_TURTLE");
+  assert.equal(validate({ document: seed + "@prefix x: <http://www.w3.org/2002/07/owl#> . :O x:imports <https://example.invalid/import> .", exit: 1 }).code, "IMPORTS_DISABLED");
+  assert.equal(validate({ document: seed + ':Ebook rdfs:label "x"^^:UnknownDatatype .', exit: 1 }).code, "UNSUPPORTED_MODEL");
+  assert.equal(validate({ document: seed + ":Ebook owl:notARealAxiom :Product .", exit: 1 }).code, "UNSUPPORTED_MODEL");
+  assert.equal(validate({ document: seed + ":rule a <http://www.w3.org/2003/11/swrl#Imp> .", exit: 1 }).code, "UNSUPPORTED_MODEL");
+  assert.equal(validate({ document: seed, args: ["--expected-revision", "0".repeat(64)], exit: 1 }).code, "REVISION_CONFLICT");
+  assert.equal(validate({ document: "#".repeat(1024 * 1024 + 1), exit: 1 }).code, "MODEL_TOO_LARGE");
+  console.log("Real image passed the store, OWL profile, open-world, input failure, revision and byte-preservation checks.");
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
