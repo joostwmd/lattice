@@ -5,9 +5,9 @@ import {
   ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
 import { Box, Maximize, Minus, Plus } from "lucide-react";
-import type { OntologyProjection } from "../../application/use-cases/read-ontology/contract.js";
-import { Button } from "./components/ui/button";
-import { iriLabel } from "./model";
+import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
+import { Button } from "../components/ui/button";
+import { iriLabel } from "./iri-label";
 
 const nodeWidth = 188;
 const nodeHeight = 66;

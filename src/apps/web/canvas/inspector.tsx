@@ -1,7 +1,8 @@
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Box, Braces, ChevronRight, CircleDashed, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
 import { useState } from "react";
-import { Button } from "./components/ui/button";
-import { iriLabel, type Model } from "./model";
+import { Button } from "../components/ui/button";
+import type { Model } from "./model-client";
+import { iriLabel } from "./iri-label";
 
 type Choose = (args: { readonly iri: string | null }) => void;
 
