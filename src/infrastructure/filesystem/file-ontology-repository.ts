@@ -13,7 +13,7 @@ export class FileOntologyRepository implements OntologyRepository {
     this.modelDir = modelDir;
   }
 
-  async load(): Promise<Result<OntologySnapshot, LoadError>> {
+  async load(input?: { readonly maxBytes: number }): Promise<Result<OntologySnapshot, LoadError>> {
     let bytes: Buffer;
     try {
       if (!(await lstat(this.modelDir)).isDirectory()) {
@@ -27,7 +27,18 @@ export class FileOntologyRepository implements OntologyRepository {
         if (!(await handle.stat()).isFile()) {
           return { ok: false, error: new LatticeError({ code: "MODEL_READ_FAILED" }) };
         }
-        bytes = await handle.readFile();
+        if (input) {
+          const chunks: Buffer[] = [];
+          let length = 0;
+          for await (const chunk of handle.createReadStream({ autoClose: false, end: input.maxBytes })) {
+            length += chunk.length;
+            if (length > input.maxBytes) return { ok: false, error: new LatticeError({ code: "MODEL_TOO_LARGE" }) };
+            chunks.push(chunk);
+          }
+          bytes = Buffer.concat(chunks, length);
+        } else {
+          bytes = await handle.readFile();
+        }
       } finally {
         await handle.close();
       }

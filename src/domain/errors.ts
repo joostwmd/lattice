@@ -5,6 +5,14 @@ const messages = {
   MODEL_READ_FAILED: "The ontology file could not be read.",
   INVALID_TURTLE: "The ontology document contains malformed Turtle.",
   UNSUPPORTED_MODEL: "The document requires an explicit base IRI or uses unsupported RDF terms.",
+  MODEL_TOO_LARGE: "The ontology exceeds the validation input limit.",
+  IMPORTS_DISABLED: "Validation requires a self-contained ontology without imports.",
+  REVISION_CONFLICT: "The ontology revision has changed. Read the current revision and retry.",
+  VALIDATOR_BUSY: "A validation is already running. Retry after it finishes.",
+  VALIDATOR_UNAVAILABLE: "The Java validator is unavailable. Use the Lattice image.",
+  VALIDATOR_TIMEOUT: "The validator exceeded its time limit.",
+  VALIDATOR_FAILED: "The validator failed to produce a complete report.",
+  VALIDATE_ONTOLOGY_FAILED: "Ontology validation failed unexpectedly.",
   READ_ONTOLOGY_FAILED: "The ontology read failed unexpectedly.",
 } as const;
 

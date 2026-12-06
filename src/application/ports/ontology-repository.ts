@@ -8,8 +8,8 @@ export interface OntologySnapshot {
   readonly document: string;
 }
 
-export type LoadError = "MODEL_MISSING" | "INVALID_UTF8" | "MODEL_READ_FAILED";
+export type LoadError = "MODEL_MISSING" | "INVALID_UTF8" | "MODEL_READ_FAILED" | "MODEL_TOO_LARGE";
 
 export interface OntologyRepository {
-  load(): Promise<Result<OntologySnapshot, LoadError>>;
+  load(input?: { readonly maxBytes: number }): Promise<Result<OntologySnapshot, LoadError>>;
 }
