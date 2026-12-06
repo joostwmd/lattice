@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AssertedRelationships } from "../../../domain/ontology/asserted-relationships.js";
 import type { ConceptIri } from "../../../domain/ontology/concept-iri.js";
 import type { Result } from "../../execution/result.js";
 import type { LoadError, Revision } from "../../ports/ontology-repository.js";
@@ -8,13 +9,8 @@ import type { ParseError } from "../../ports/turtle-parser.js";
 export const readOntologyQuerySchema = z.strictObject({});
 export type ReadOntologyQuery = Readonly<z.input<typeof readOntologyQuerySchema>>;
 
-export interface OntologyProjection {
+export interface OntologyProjection extends AssertedRelationships {
   readonly classes: readonly ConceptIri[];
-  readonly subclassEdges: readonly {
-    readonly child: ConceptIri;
-    readonly parent: ConceptIri;
-  }[];
-  readonly disjointPairs: readonly (readonly [ConceptIri, ConceptIri])[];
 }
 
 export interface ReadOntologyView {
