@@ -1,5 +1,6 @@
 import { basename, dirname, resolve } from "node:path";
 import { FileOntologyRepository } from "../../infrastructure/filesystem/file-ontology-repository.js";
+import { HermitOntologyValidator } from "../../infrastructure/hermit/hermit-ontology-validator.js";
 import { N3TurtleParser } from "../../infrastructure/turtle/n3-turtle-parser.js";
 import { resolveCredential } from "./credential.js";
 import { createLatticeServer } from "./http.js";
@@ -21,6 +22,7 @@ function main() {
       repository: new FileOntologyRepository({ modelDir }),
       parser: new N3TurtleParser(),
     },
+    validator: new HermitOntologyValidator(),
     project,
     token: credential.token,
     webDir,

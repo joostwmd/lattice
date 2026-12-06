@@ -34,12 +34,13 @@ function fixture() {
   return { root, modelDir, webDir, file };
 }
 
-async function listen({ modelDir, webDir }) {
+async function listen({ modelDir, webDir, validator }) {
   const server = createLatticeServer({
     dependencies: {
       repository: new FileOntologyRepository({ modelDir }),
       parser: new N3TurtleParser(),
     },
+    validator,
     project: "online store",
     token: "test-token",
     webDir,
@@ -68,7 +69,7 @@ test("the public canvas and authenticated MCP client see the same fresh, read-on
   expect(await (await fetch(url)).text()).toBe("<title>Lattice</title>");
   const client = await connect({ url, token: "test-token" });
   const { tools } = await client.listTools();
-  expect(tools.map(tool => tool.name)).toEqual(["read_ontology"]);
+  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology"]);
   expect(tools[0].annotations.readOnlyHint).toBe(true);
   expect(tools[0].inputSchema.additionalProperties).toBe(false);
   const extraInput = await client.callTool({ name: "read_ontology", arguments: { project: "another" } });
@@ -157,4 +158,24 @@ test("the configured credential file rotates privately and the configured bearer
   expect(readFileSync(tokenFile, "utf8").trim()).toBe(second.token);
   expect(() => resolveCredential({ ...options, tokenFile: file })).toThrow();
   expect(readFileSync(file)).toEqual(store);
+});
+
+test("MCP validation checks the requested revision and keeps logical findings in the report", async () => {
+  const project = fixture();
+  const report = { profile: "passed", consistency: "failed", classSatisfiability: "not-run",
+    findings: [{ code: "INCONSISTENT_ONTOLOGY" }] };
+  const documents = [];
+  const validator = { async check({ document }) { documents.push(document); return { ok: true, value: report }; } };
+  const url = await listen({ ...project, validator });
+  const client = await connect({ url, token: "test-token" });
+  const revision = createHash("sha256").update(store).digest("hex");
+  const check = expectedRevision => client.callTool({ name: "validate_ontology", arguments: { expectedRevision } });
+  expect((await check("0".repeat(64))).structuredContent.error.code).toBe("REVISION_CONFLICT");
+  expect((await check("invalid")).isError).toBe(true);
+  expect(documents).toEqual([]);
+  const completed = await check(revision);
+  expect(completed.isError).toBe(false);
+  expect(completed.structuredContent).toEqual({ project: "online store", revision, ...report });
+  expect(documents).toEqual([store.toString()]);
+  expect((await (await fetch(url + "/api/model")).json()).validation).toBe("not-run");
 });

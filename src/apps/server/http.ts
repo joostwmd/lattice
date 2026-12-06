@@ -2,11 +2,13 @@ import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join } from "node:path";
+import type { OntologyValidator } from "../../application/ports/ontology-validator.js";
 import { serveMcp } from "./mcp.js";
 import { readModel, type Project } from "./model.js";
 
 interface ServerOptions extends Project {
   readonly token: string;
+  readonly validator: OntologyValidator;
   readonly webDir: string;
 }
 
@@ -62,7 +64,7 @@ const statusByReadError: Readonly<Record<string, number>> = {
   UNSUPPORTED_MODEL: 422,
 };
 
-export function createLatticeServer({ token, webDir, ...project }: ServerOptions) {
+export function createLatticeServer({ token, webDir, validator, ...project }: ServerOptions) {
   const credential = Buffer.from(`Bearer ${token}`);
 
   async function handle({ request, response }: HttpExchange) {
@@ -80,7 +82,7 @@ export function createLatticeServer({ token, webDir, ...project }: ServerOptions
       } else if (request.method !== "POST") {
         response.writeHead(405, { Allow: "POST" }).end();
       } else {
-        await serveMcp({ request, response, project });
+        await serveMcp({ request, response, project, validator });
       }
       return;
     }
