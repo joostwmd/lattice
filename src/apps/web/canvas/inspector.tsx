@@ -1,4 +1,5 @@
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Box, Braces, ChevronRight, CircleDashed, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
+import { ValidationPanel } from "./validation-panel";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import type { Model } from "./model-client";
@@ -32,7 +33,6 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
           <summary><span><GitCommitHorizontal size={15} />Revision</span><code>{model.revision.slice(0, 10)}</code><ChevronRight size={14} /></summary>
           <code className="full-revision">{model.revision}</code>
         </details>
-        <div className="info-row"><span><CircleDashed size={15} />Validation</span><span className="status-value">Not run</span></div>
       </section>
       <section className="inspector-section">
         <h3>Coverage</h3>
@@ -84,6 +84,7 @@ export function Inspector({ model, selection, choose }: {
     <aside className="inspector" aria-label="Inspector">
       <header className="inspector-header"><ListTree size={18} /><h2>{selection === null ? "Model inspector" : "Class inspector"}</h2></header>
       <div className="inspector-body">
+        <ValidationPanel model={model} selection={selection} choose={choose} />
         {selection === null
           ? <ModelOverview model={model} choose={choose} />
           : <ClassDetails model={model} iri={selection} choose={choose} />}

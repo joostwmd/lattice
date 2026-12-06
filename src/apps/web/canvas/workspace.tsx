@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowRight, Box, Network, Spline } from "lucide-react";
 import { OntologyGraph } from "./graph";
@@ -9,6 +9,10 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const flow = useReactFlow();
   const projection = model.projection;
+  const check = model.latestValidation;
+  const impossibleIris = useMemo(() => new Set(
+    check?.state === "completed" && check.report.classSatisfiability === "failed" ? check.report.unsatisfiableClasses : [],
+  ), [check]);
   const selection = chosen !== null && projection.classes.includes(chosen) ? chosen : null;
   const classCount = projection.classes.length;
   const edgeCount = projection.subclassEdges.length + projection.disjointPairs.length;
@@ -34,7 +38,7 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
         </header>
         <div className="canvas">
           {classCount > 0
-            ? <OntologyGraph key={model.revision} projection={projection} selection={selection} select={({ iri }) => setChosen(iri)} />
+            ? <OntologyGraph key={model.revision} projection={projection} impossibleIris={impossibleIris} selection={selection} select={({ iri }) => setChosen(iri)} />
             : <div className="empty-graph"><Network size={32} /><h2>No named classes</h2><p>The model contains no classes in the asserted projection.</p></div>}
         </div>
         <div className="legend" aria-label="Graph legend">

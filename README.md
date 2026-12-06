@@ -31,7 +31,7 @@ docker compose -f docker/compose.dev.yaml exec -T lattice lattice validate
 
 To check a specific revision, append `--expected-revision <sha256>`. Lattice hashes the original file bytes, checks that revision, and passes the same snapshot to a fresh Java process. A completed report carries the revision, OWL 2 DL profile status, consistency status, class satisfiability status, and findings. An inconsistent ontology skips the class check. An unsatisfiable named class can occur in an otherwise consistent ontology. The CLI writes completed reports to stdout and exits 0 when all stages pass, or 1 for findings. Input and runner failures produce a JSON error on stderr. Invalid command arguments exit 2.
 
-Validation accepts self-contained Turtle with absolute IRIs or an explicit base. Imports, SWRL rules, and unsupported datatypes are rejected. The input limit is 1 MiB. The server runs one validator at a time, with a 15-second deadline, a 256 MiB JVM heap, and a 256 KiB limit on each output stream. Reports are returned to the caller. The canvas continues to show the status of its own read.
+Validation accepts self-contained Turtle with absolute IRIs or an explicit base. Imports, SWRL rules, and unsupported datatypes are rejected. The input limit is 1 MiB. The server runs one validator at a time, with a 15-second deadline, a 256 MiB JVM heap, and a 256 KiB limit on each output stream. The canvas shows the latest MCP validation for the displayed revision. Select a flagged class in the inspector to focus its node. A host edit clears the displayed finding on the next poll. Reports live in server memory and reset on restart. The standalone CLI returns its report to the terminal.
 
 To run the reasoning fixtures against the built image:
 

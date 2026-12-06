@@ -4,23 +4,23 @@ import {
   Background, BackgroundVariant, Handle, MarkerType, Position,
   ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
-import { Box, Maximize, Minus, Plus } from "lucide-react";
+import { Box, Maximize, Minus, Plus, TriangleAlert } from "lucide-react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
 import { Button } from "../components/ui/button";
 import { iriLabel } from "./iri-label";
 
 const nodeWidth = 188;
 const nodeHeight = 66;
-type ClassNode = Node<{ readonly iri: string }, "concept">;
+type ClassNode = Node<{ readonly iri: string; readonly impossible?: boolean }, "concept">;
 
 function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
   return (
     <>
-      <button className="concept" type="button" aria-pressed={selected} title={data.iri}>
-        <span className="concept-glyph"><Box size={21} strokeWidth={1.6} /></span>
+      <button className={data.impossible ? "concept impossible" : "concept"} type="button" aria-pressed={selected} title={data.iri}>
+        <span className="concept-glyph">{data.impossible ? <TriangleAlert size={21} /> : <Box size={21} strokeWidth={1.6} />}</span>
         <span className="concept-copy">
           <strong>{iriLabel({ iri: data.iri })}</strong>
-          <span>Class</span>
+          <span>{data.impossible ? "Impossible class" : "Class"}</span>
         </span>
       </button>
       {Object.values(Position).map(side => (
@@ -108,15 +108,16 @@ function GraphControls() {
   );
 }
 
-export function OntologyGraph({ projection, selection, select }: {
+export function OntologyGraph({ projection, impossibleIris, selection, select }: {
   readonly projection: OntologyProjection;
+  readonly impossibleIris: ReadonlySet<string>;
   readonly selection: string | null;
   readonly select: (args: { readonly iri: string | null }) => void;
 }) {
   const graph = useMemo(() => graphElements({ projection }), [projection]);
   const nodes = useMemo(
-    () => graph.nodes.map(node => ({ ...node, selected: node.data.iri === selection })),
-    [graph, selection],
+    () => graph.nodes.map(node => ({ ...node, data: { ...node.data, impossible: impossibleIris.has(node.data.iri) }, selected: node.data.iri === selection })),
+    [graph, selection, impossibleIris],
   );
   return (
     <ReactFlow<ClassNode>

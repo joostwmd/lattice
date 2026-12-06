@@ -154,3 +154,15 @@ h1 { margin: 0; font-size: 29px; font-weight: 610; line-height: 1.18; letter-spa
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.concept.impossible { border: 2px solid #ac3d29; background: #fff3ef; color: #842d20; }
+.concept.impossible[aria-pressed=true] { box-shadow: 0 0 0 3px #d99686; }
+.concept.impossible .concept-glyph { color: #fff; background: #a53a27; }
+.concept.impossible .concept-copy > span { color: #903624; font-weight: 600; }
+.check-status { display: flex; align-items: center; gap: 8px; padding: 14px 22px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.check-status.passed { color: #335638; background: #f0f5e9; }
+.validation-finding { padding: 18px 22px; background: #fff1eb; border-left: 4px solid #ac3d29; color: #6b2a1e; overflow-wrap: anywhere; }
+.validation-finding h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 650; color: #8a3021; }
+.validation-finding p, .validation-finding li { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
+.validation-finding li { margin-top: 12px; }
+.finding-link { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
