@@ -118,6 +118,21 @@ h1 { margin: 0; font-size: 29px; font-weight: 610; line-height: 1.18; letter-spa
 .iri-label { display: flex; align-items: center; gap: 6px; color: var(--muted); margin: 18px 0 6px; font-size: 12px; }
 .iri-value { font-size: 11px; }
 .relation-section h3 svg { color: #5b7362; }
+.domain-design, .decision-reason { font-size: 13px; overflow-wrap: anywhere; line-height: 1.5; }
+.domain-design summary { display: flex; align-items: center; gap: 5px; font-weight: 600; min-height: 32px; }
+.domain-design summary::-webkit-details-marker { display: none; }
+.domain-design details[open] summary svg { transform: rotate(90deg); }
+.domain-design details + details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 9px; }
+.domain-design section { margin: 6px 0 0 7px; padding: 2px 0 2px 14px; border-left: 1px solid #bbcbbd; }
+.domain-design section + section { margin-top: 16px; }
+.domain-design h4 { font-weight: 650; }
+.domain-design h4 span { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+.domain-design button { display: inline-flex; gap: 4px; align-items: center; text-align: left; padding: 5px 0; color: var(--forest); text-decoration: underline; text-underline-offset: 3px; }
+.domain-design button:hover { color: #34715a; }
+.domain-design p { color: var(--muted); margin: 4px 0 10px; }
+.domain-design ul { margin: 4px 0 0 16px; list-style: disc; }
+.decision-reason { margin-top: 16px; white-space: pre-wrap; }
+.decision-reason strong { display: block; margin-bottom: 4px; }
 .load-state, .empty-graph { display: grid; place-content: center; text-align: center; height: 100%; background: var(--field); }
 .load-message, .empty-graph { padding: 32px; }
 .load-message > svg, .empty-graph > svg { margin: 0 auto 15px; color: var(--muted); }

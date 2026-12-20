@@ -1,5 +1,6 @@
 import { canvasValidationSchema, type CanvasValidation } from "../../api/canvas/validation-contract.js";
 import { z } from "zod";
+import { aggregateSchema, decisionSchema } from "../../../application/ontology/annotations.js";
 import type { ReadOntologyView } from "../../../application/use-cases/read-ontology/contract.js";
 
 export interface Model extends ReadOntologyView {
@@ -16,6 +17,8 @@ const modelSchema = z.object({
     classes: z.array(z.string()),
     subclassEdges: z.array(z.object({ child: z.string(), parent: z.string() })),
     disjointPairs: z.array(z.tuple([z.string(), z.string()])),
+    aggregates: z.array(aggregateSchema).optional(),
+    classDecisions: z.array(decisionSchema).optional(),
   }),
   coverageWarnings: z.array(z.string()),
   validation: z.literal("not-run"),

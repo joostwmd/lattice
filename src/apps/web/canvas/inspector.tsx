@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
 import { ValidationPanel } from "./validation-panel";
+import { DomainDesign } from "./domain-design";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import type { Model } from "./model-client";
@@ -26,6 +27,7 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
   const warningCount = model.coverageWarnings.length;
   return (
     <>
+      <DomainDesign model={model} selection={null} choose={choose} />
       <section className="inspector-section source-section">
         <h3>Source</h3>
         <div className="source-file"><FileCode2 size={18} /><code>ontology.ttl</code></div>
@@ -66,7 +68,10 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
         <div className="selected-name"><span className="concept-glyph"><Box size={20} /></span><h3>{iriLabel({ iri })}</h3></div>
         <div className="iri-label"><Braces size={14} />Class IRI</div>
         <code className="iri-value">{iri}</code>
+        {model.projection.classDecisions?.filter(decision => decision.iri === iri).map(({ reason }) =>
+          <p key={reason} className="decision-reason"><strong>Why this class exists</strong>{reason}</p>)}
       </section>
+      <DomainDesign model={model} selection={iri} choose={choose} />
       {relations.map(({ title, values, icon: Icon }) => (
         <section className="inspector-section relation-section" key={title}>
           <h3><Icon size={16} />{title}<span className="count">{values.length}</span></h3>
@@ -83,7 +88,7 @@ export function Inspector({ model, selection, choose }: {
   return (
     <aside className="inspector" aria-label="Inspector">
       <header className="inspector-header"><ListTree size={18} /><h2>{selection === null ? "Model inspector" : "Class inspector"}</h2></header>
-      <div className="inspector-body">
+      <div className="inspector-body" key={selection}>
         <ValidationPanel model={model} selection={selection} choose={choose} />
         {selection === null
           ? <ModelOverview model={model} choose={choose} />

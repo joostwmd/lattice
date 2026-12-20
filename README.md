@@ -93,7 +93,7 @@ Ask the agent to add Audiobook under DigitalProduct because the store now sells 
 }
 ```
 
-A bounded context can have several aggregates. Each has a unique name and root within that context. The same class may play a role in several contexts. Invariants are business rules for developers to implement. HermiT checks the OWL axioms only.
+A bounded context can have several aggregates. Each has a unique name and root within that context. The inspector groups them by context and links each root to its class. The same class may play a role in several contexts. Invariants are business rules for developers to implement. HermiT checks the OWL axioms only.
 
 Lattice appends absolute Turtle statements to the original bytes, preserving comments, prefixes, line endings and unrelated axioms. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the subclass reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
 
