@@ -15,7 +15,7 @@ import { resolveCredential } from "../../../src/apps/mcp/credential.ts";
 import { createApiRoutes } from "../../../src/apps/api/routes.ts";
 
 const main = fileURLToPath(new URL("../../../src/apps/api/main.ts", import.meta.url));
-const store = readFileSync(new URL("../../../examples/online-store/.lattice/ontology.ttl", import.meta.url));
+const store = readFileSync(new URL("../../fixtures/online-store.ttl", import.meta.url));
 const cleanup = [];
 
 afterEach(async () => {

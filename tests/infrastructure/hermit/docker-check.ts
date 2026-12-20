@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const image = process.argv[2] ?? "lattice:dev";
-const seed = readFileSync(new URL("../../../examples/online-store/.lattice/ontology.ttl", import.meta.url), "utf8");
+const seed = readFileSync(new URL("../../fixtures/online-store.ttl", import.meta.url), "utf8");
 const overlap = seed + ":Ebook rdfs:subClassOf :PhysicalProduct .\n";
 const asserted = overlap + ":book42 a owl:NamedIndividual, :Ebook .\n";
 const order = seed + `

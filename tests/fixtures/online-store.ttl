@@ -1,0 +1,13 @@
+@prefix : <https://example.com/store#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://example.com/store> a owl:Ontology .
+:Product a owl:Class .
+:DigitalProduct a owl:Class ;
+    rdfs:subClassOf :Product ;
+    owl:disjointWith :PhysicalProduct .
+:PhysicalProduct a owl:Class ;
+    rdfs:subClassOf :Product .
+:Ebook a owl:Class ;
+    rdfs:subClassOf :DigitalProduct .
