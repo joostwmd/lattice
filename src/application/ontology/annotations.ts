@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { LatticeError } from "../../domain/errors.js";
-import type { Aggregate, ClassDecision } from "../../domain/ontology/ontology.js";
-import type { RdfStatement } from "../ports/turtle-parser.js";
+import type { Aggregate, ClassDecision, OntologyChange } from "../../domain/ontology/ontology.js";
+import type { Assertion, RdfStatement } from "../ports/turtle-parser.js";
 
 export const rdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 export const rdfs = "http://www.w3.org/2000/01/rdf-schema#";
@@ -49,6 +49,30 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
     ...(aggregates.length ? { aggregates } : {}),
     ...(classDecisions.length ? { classDecisions } : {}),
   };
+}
+
+export function changeAssertions({ statements, change, reason }: {
+  readonly statements: readonly RdfStatement[];
+  readonly change: OntologyChange;
+  readonly reason: string;
+}): Assertion[] {
+  const assertions: Assertion[] = [];
+  const property = change.kind === "addSubclass" ? reasonProperty : aggregateProperty;
+  if (!statements.some(statement => statement.subject.value === property && isDeclaration(statement))) {
+    assertions.push({ subject: property, predicate: rdfType, object: { kind: "iri", value: annotationType } });
+  }
+  if (change.kind === "addSubclass") {
+    assertions.push(
+      { subject: change.iri, predicate: rdfType, object: { kind: "iri", value: owl + "Class" } },
+      { subject: change.iri, predicate: rdfs + "subClassOf", object: { kind: "iri", value: change.parentIri } },
+      { subject: change.iri, predicate: property, object: { kind: "literal", value: reason } },
+    );
+  } else {
+    const { context, name, invariants, rootIri } = change;
+    const value = JSON.stringify({ context, name, invariants, reason });
+    assertions.push({ subject: rootIri, predicate: property, object: { kind: "literal", value } });
+  }
+  return assertions;
 }
 
 export function isDesignAnnotation(statement: RdfStatement) {

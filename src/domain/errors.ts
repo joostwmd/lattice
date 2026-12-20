@@ -14,6 +14,8 @@ const messages = {
   UNKNOWN_CLASS: "The referenced class is missing. Read the model and use an existing class IRI.",
   DUPLICATE_AGGREGATE: "This bounded context already has an aggregate with that name or root.",
   INVALID_DESIGN: "Check the Lattice annotations, aggregate roots and invariants in ontology.ttl.",
+  CHANGE_REJECTED: "The candidate failed validation. Review the findings before proposing a change.",
+  APPLY_ONTOLOGY_CHANGE_FAILED: "The change failed unexpectedly. Reread the ontology before retrying.",
   VALIDATOR_BUSY: "A validation is already running. Retry after it finishes.",
   VALIDATOR_UNAVAILABLE: "The Java validator is unavailable. Use the Lattice image.",
   VALIDATOR_TIMEOUT: "The validator exceeded its time limit.",

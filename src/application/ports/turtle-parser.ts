@@ -28,3 +28,16 @@ export type ParseError = "INVALID_TURTLE" | "UNSUPPORTED_MODEL";
 export interface TurtleParser {
   parse(input: { readonly document: string }): Result<readonly RdfStatement[], ParseError>;
 }
+
+export interface Assertion {
+  readonly subject: string;
+  readonly predicate: string;
+  readonly object: NamedNode | { readonly kind: "literal"; readonly value: string };
+}
+
+export interface TurtleWriter {
+  append(input: {
+    readonly document: string;
+    readonly assertions: readonly Assertion[];
+  }): Result<string, ParseError>;
+}
