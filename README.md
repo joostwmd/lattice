@@ -49,9 +49,11 @@ For Codex, point the project’s MCP entry at the dedicated listener. Replace an
 codex mcp add lattice-online-store --url http://127.0.0.1:4311/mcp
 ```
 
+For an existing project, copy [the discovery skill](skills/lattice-discovery/SKILL.md) to `.agents/skills/lattice-discovery/SKILL.md` in the project root. Start a fresh session there and invoke `$lattice-discovery`. The demo includes the skill automatically. Connecting the MCP endpoint and loading the skill are separate steps.
+
 ### Try a standalone project
 
-After building the image, create a disposable Git repository. The command copies the current store example and Compose file into a new directory and creates a baseline commit there. If you have been experimenting with the example, those edits also appear in the copy.
+After building the image, create a disposable Git repository. The command copies the current store example, Compose file and skill into a new directory and creates a baseline commit there. If you have been experimenting with the example, those edits also appear in the copy.
 
 ```sh
 bun run demo

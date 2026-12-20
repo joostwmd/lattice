@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const ontologyFile = new URL("../examples/online-store/.lattice/ontology.ttl", import.meta.url);
 const composeFile = new URL("../docker/compose.yaml", import.meta.url);
+const skillFile = new URL("../skills/lattice-discovery/SKILL.md", import.meta.url);
 const defaultDestination = fileURLToPath(new URL("../.dev/online-store/", import.meta.url));
 
 async function createProject({ destination }: { readonly destination: string }): Promise<void> {
@@ -15,9 +16,12 @@ async function createProject({ destination }: { readonly destination: string }):
     await mkdir(join(destination, ".lattice"));
     await copyFile(composeFile, join(destination, "compose.yaml"));
     await copyFile(ontologyFile, join(destination, ".lattice/ontology.ttl"));
+    const skill = ".agents/skills/lattice-discovery/SKILL.md";
+    await mkdir(dirname(join(destination, skill)), { recursive: true });
+    await copyFile(skillFile, join(destination, skill));
     const options = { cwd: destination, stdio: "pipe" } as const;
     execFileSync("git", ["init", "-b", "main"], options);
-    execFileSync("git", ["add", "--", "compose.yaml", ".lattice/ontology.ttl"], options);
+    execFileSync("git", ["add", "--", "compose.yaml", ".lattice/ontology.ttl", skill], options);
     execFileSync("git", [
       "-c", "user.name=Lattice demo", "-c", "user.email=demo@lattice.local",
       "-c", "commit.gpgSign=false", "commit", "-m", "Seed the online store",

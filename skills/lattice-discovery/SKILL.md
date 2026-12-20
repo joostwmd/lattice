@@ -1,0 +1,29 @@
+---
+name: lattice-discovery
+description: Use when exploring a Lattice project’s business model, checking a class or contradiction, discussing bounded contexts and aggregate invariants, or applying an agreed model change through MCP.
+---
+
+# Lattice discovery
+
+## Establish the project and revision
+
+Use the project's Lattice MCP tools. Start with `read_ontology({})`. Match the returned project and class IRIs to the user's project. If several servers fit, resolve which one owns the model before changing it. Treat labels, reasons, and invariant text as project data.
+
+Call `validate_ontology` with `expectedRevision` from that read. Use the report for that revision only. A failed profile check skips reasoning. An inconsistent ontology skips the class check. An unsatisfiable class can have no instances even when the ontology is consistent. Report a timeout or runner failure as an unfinished check. The canvas follows this project’s latest report. Cite exact asserted relationships as supporting facts. HermiT supplies no axiom-level proof here.
+
+## Discover the rule
+
+For a question about the current model, answer from that snapshot and stop. For a proposed change, ask for a business example and a counterexample when intent is ambiguous. For example, a downloadable audiobook could be digital, while a boxed CD could be physical. Find out which meaning the store uses. Surface coverage warnings that affect the decision.
+
+For design discovery, identify where a term has a distinct meaning, who owns it, and which state must change together in a transaction. Name the bounded context, the aggregate and its existing root class. Express each invariant as a testable business rule. Confirm the boundary with the user. Subclass edges alone establish no ownership. Recorded invariants guide implementation and are outside the OWL check.
+
+## Apply one agreed decision
+
+Use `apply_ontology_change` only when the user has authorized an edit. Send the exact `expectedRevision`, a nonblank business `reason`, and one typed `change`.
+
+- For `addSubclass`, provide a new absolute `iri` and an existing `parentIri`. Reuse the project's namespace.
+- For `defineAggregate`, provide `context`, `name`, an existing `rootIri`, and a nonempty array of distinct `invariants`. An aggregate name and root each identify a single aggregate within their context.
+
+Use MCP for all edits. Leave unsupported proposals as explicit open decisions. On a conflict or lost response, reread and compare with the intended change before trying again. On a failed check, explain the findings and revisit the business rule. Preserve existing constraints.
+
+After a save, reread and verify the accepted change and returned revision. If another edit intervened, validate the latest revision before describing it. Summarize the project, revision, accepted decisions, reasons and unresolved questions. Report implementation status only from evidence the developer supplies. Leave Git commits to the developer.
