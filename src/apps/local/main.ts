@@ -2,6 +2,7 @@ import { basename, dirname, resolve } from "node:path";
 import { FileOntologyRepository } from "../../infrastructure/filesystem/file-ontology-repository.js";
 import { HermitOntologyValidator } from "../../infrastructure/hermit/hermit-ontology-validator.js";
 import { N3TurtleParser } from "../../infrastructure/turtle/n3-turtle-parser.js";
+import { N3TurtleWriter } from "../../infrastructure/turtle/n3-turtle-writer.js";
 import { startListeners } from "./listeners.js";
 
 function port({ key, fallback }: { readonly key: string; readonly fallback: number }) {
@@ -22,6 +23,7 @@ function main() {
     mcpPort: port({ key: "LATTICE_MCP_PORT", fallback: 4311 }),
     repository: new FileOntologyRepository({ modelDir }),
     parser: new N3TurtleParser(),
+    writer: new N3TurtleWriter(),
     validator: new HermitOntologyValidator(),
   });
   console.log(`Canvas http://${hostname}:${api.port}  MCP http://${hostname}:${mcp.port}/mcp`);

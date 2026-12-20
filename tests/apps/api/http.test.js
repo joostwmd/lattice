@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FileOntologyRepository } from "../../../src/infrastructure/filesystem/file-ontology-repository.ts";
 import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
+import { N3TurtleWriter } from "../../../src/infrastructure/turtle/n3-turtle-writer.ts";
 import { startListeners } from "../../../src/apps/local/listeners.ts";
 
 const main = fileURLToPath(new URL("../../../src/apps/local/main.ts", import.meta.url));
@@ -39,6 +40,7 @@ async function listen({ modelDir, webDir, validator }) {
     hostname: "127.0.0.1", apiPort: 0, mcpPort: 0,
     repository: new FileOntologyRepository({ modelDir }),
     parser: new N3TurtleParser(),
+    writer: new N3TurtleWriter(),
     validator, project: "online store", webDir,
   });
   cleanup.push(() => Promise.all([api.stop(true), mcp.stop(true)]));
@@ -58,7 +60,7 @@ test("the canvas and tokenless MCP client see the same fresh projection on separ
   expect(await (await fetch(url)).text()).toBe("<title>Lattice</title>");
   const client = await connect({ mcpUrl });
   const { tools } = await client.listTools();
-  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology"]);
+  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology", "apply_ontology_change"]);
   expect(tools[0].annotations.readOnlyHint).toBe(true);
   expect(tools[0].inputSchema.additionalProperties).toBe(false);
   const extraInput = await client.callTool({ name: "read_ontology", arguments: { project: "another" } });
@@ -200,4 +202,107 @@ test("a late report stays off the new revision; a timeout and retry reach the ca
   const done = await model();
   expect(done.latestValidation).toMatchObject({ state: "completed", revision: timedOut.revision, report: passed });
   expect(done.latestValidation.checkId).not.toEqual(timedOut.latestValidation.checkId);
+});
+
+const ns = "https://example.com/store#";
+const add = { kind: "addSubclass", iri: ns + "Audiobook", parentIri: ns + "DigitalProduct" };
+const reason = 'A "download" line.\n<urn:other> a <urn:Injected> .';
+const passed = { profile: "passed", consistency: "passed", classSatisfiability: "passed", findings: [], unsatisfiableClasses: [] };
+
+test("only MCP can save a validated subclass and explicit aggregate, with reasons and matching canvas reports", async () => {
+  const project = fixture();
+  const original = "\uFEFF" + store.toString().replaceAll("\n", "\r\n") + ':Ebook rdfs:label "Book" . # keep this';
+  writeFileSync(project.file, original);
+  const documents = [];
+  const validator = { async check({ document }) { documents.push(document); return { ok: true, value: passed }; } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const model = async () => (await (await fetch(url + "/api/model")).json());
+  const apply = (change, expectedRevision) => client.callTool({ name: "apply_ontology_change", arguments: { expectedRevision, change, reason } });
+  const initial = await model();
+  const result = await apply(add, initial.revision);
+  expect(result.isError).toBe(false);
+  const bytes = readFileSync(project.file, "utf8");
+  expect(bytes.startsWith(original)).toBe(true);
+  expect(documents).toEqual([bytes]);
+  const revision = createHash("sha256").update(bytes).digest("hex");
+  expect(result.structuredContent).toEqual({ project: "online store", revision, change: add, reason, report: passed });
+  const updated = await model();
+  expect(updated.latestValidation).toMatchObject({ state: "completed", report: passed, revision });
+  expect(updated.projection.classes).toHaveLength(5);
+  expect(updated.projection.subclassEdges).toContainEqual({ child: add.iri, parent: add.parentIri });
+  expect(updated.projection.classDecisions).toEqual([{ iri: add.iri, reason }]);
+  expect(updated.coverageWarnings).toHaveLength(1);
+  expect((await apply(add, initial.revision)).structuredContent.error.code).toBe("REVISION_CONFLICT");
+  expect((await apply(add, revision)).structuredContent.error.code).toBe("IRI_IN_USE");
+  expect(documents).toHaveLength(1);
+  expect(readFileSync(project.file, "utf8")).toBe(bytes);
+
+  const aggregate = { context: "Catalog", name: "Publication", rootIri: add.iri, invariants: ["A published title has a narrator."] };
+  const definition = { kind: "defineAggregate", ...aggregate };
+  const changed = await apply(definition, revision);
+  expect(changed.isError).toBe(false);
+  const saved = await model();
+  expect(saved.projection.aggregates).toEqual([{ ...aggregate, reason }]);
+  expect(saved.projection.classDecisions).toEqual(updated.projection.classDecisions);
+  expect(saved.projection.classes).toEqual(updated.projection.classes);
+  expect(saved.latestValidation.revision).toBe(changed.structuredContent.revision);
+  expect((await apply(definition, saved.revision)).structuredContent.error.code).toBe("DUPLICATE_AGGREGATE");
+  expect(readFileSync(project.file, "utf8")).toBe(documents[1]);
+  expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
+});
+
+test("rejected, invalid and stale candidates leave the original bytes and canvas report intact", async () => {
+  const project = fixture();
+  const report = { profile: "passed", consistency: "failed", classSatisfiability: "not-run",
+    findings: [{ code: "INCONSISTENT_ONTOLOGY" }] };
+  let calls = 0;
+  const validator = { async check() {
+    calls++;
+    if (calls === 1) return { ok: true, value: report };
+    if (calls === 2) return { ok: false, error: new LatticeError({ code: "VALIDATOR_TIMEOUT" }) };
+    writeFileSync(project.file, store + "\n# external edit");
+    return { ok: true, value: passed };
+  } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const expectedRevision = createHash("sha256").update(store).digest("hex");
+  const apply = args => client.callTool({ name: "apply_ontology_change", arguments: { expectedRevision, change: add, reason, ...args } });
+  for (const invalid of [
+    { reason: "   " }, { path: "other.ttl" }, { change: { ...add, iri: "Audiobook" } },
+    { change: { ...add, iri: "urn:x> a <urn:Bad" } }, { change: { ...add, kind: "deleteClass" } },
+    { change: { ...add, parentIri: ns + "Missing" } },
+  ]) expect((await apply(invalid)).isError).toBe(true);
+  expect(calls).toBe(0);
+  expect((await apply({})).structuredContent.error).toMatchObject({ code: "CHANGE_REJECTED", report });
+  expect((await apply({})).structuredContent.error.code).toBe("VALIDATOR_TIMEOUT");
+  expect(readFileSync(project.file)).toEqual(store);
+  expect((await (await fetch(url + "/api/model")).json()).latestValidation).toBeNull();
+  expect((await apply({})).structuredContent.error.code).toBe("REVISION_CONFLICT");
+  expect(readFileSync(project.file, "utf8")).toBe(store + "\n# external edit");
+  expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
+});
+
+test("an invalid source or design cannot be extended through MCP", async () => {
+  const project = fixture();
+  let called = false;
+  const validator = { async check() { called = true; return { ok: true, value: passed }; } };
+  const { mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  for (const [extra, change, code] of [
+    [":Incomplete a", add, "INVALID_TURTLE"],
+    [":Store owl:imports <https://example.invalid/model> .", add, "IMPORTS_DISABLED"],
+    [':Ebook <urn:lattice:aggregate> "wrong format" .', add, "INVALID_DESIGN"],
+    [":Audiobook a owl:ObjectProperty .", add, "IRI_IN_USE"],
+    ["", { kind: "defineAggregate", context: "Catalog", name: "Publication", rootIri: add.iri, invariants: ["A rule"] }, "UNKNOWN_CLASS"],
+    ["", { kind: "defineAggregate", context: "Catalog", name: "Publication", rootIri: add.parentIri, invariants: ["A rule", "A rule"] }, "INVALID_DESIGN"],
+  ]) {
+    const source = store + extra;
+    writeFileSync(project.file, source);
+    const expectedRevision = createHash("sha256").update(source).digest("hex");
+    const result = await client.callTool({ name: "apply_ontology_change", arguments: { expectedRevision, change, reason } });
+    expect(result.structuredContent.error.code).toBe(code);
+    expect(readFileSync(project.file, "utf8")).toBe(source);
+  }
+  expect(called).toBe(false);
 });

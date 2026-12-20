@@ -1,7 +1,8 @@
 import { Hono } from "hono";
-import type { OntologyRepository } from "../../application/ports/ontology-repository.js";
+import type { OntologyStore } from "../../application/ports/ontology-repository.js";
 import type { OntologyValidator } from "../../application/ports/ontology-validator.js";
-import type { TurtleParser } from "../../application/ports/turtle-parser.js";
+import type { TurtleParser, TurtleWriter } from "../../application/ports/turtle-parser.js";
+import { ApplyOntologyChange } from "../../application/use-cases/apply-ontology-change/apply-ontology-change.js";
 import { ValidateOntology } from "../../application/use-cases/validate-ontology/validate-ontology.js";
 import { LatestValidation } from "../api/canvas/latest-validation.js";
 import { createApiRoutes } from "../api/routes.js";
@@ -13,8 +14,9 @@ interface ListenerOptions {
   readonly mcpPort: number;
   readonly webDir: string;
   readonly project: string;
-  readonly repository: OntologyRepository;
+  readonly repository: OntologyStore;
   readonly parser: TurtleParser;
+  readonly writer: TurtleWriter;
   readonly validator: OntologyValidator;
 }
 
@@ -53,6 +55,13 @@ export function startListeners(options: ListenerOptions) {
     validate: ({ query }) => latestValidation.observe({
       result: new ValidateOntology({ query, dependencies: { repository, validator } }).execute(),
     }),
+    apply: async ({ command }) => {
+      const result = await new ApplyOntologyChange({
+        command, dependencies: { repository, parser, validator, writer: options.writer },
+      }).execute();
+      if (result.ok) latestValidation.recordSaved(result.value);
+      return result;
+    },
   });
   const api = listen({ hostname, port: apiPort, routes: canvas });
   try {
