@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AssertedRelationships } from "../../../domain/ontology/asserted-relationships.js";
-import type { ConceptIri } from "../../../domain/ontology/concept-iri.js";
+import type { OntologyState } from "../../../domain/ontology/ontology.js";
 import type { Result } from "../../execution/result.js";
 import type { LoadError, Revision } from "../../ports/ontology-repository.js";
 import type { ParseError } from "../../ports/turtle-parser.js";
@@ -9,9 +9,7 @@ import type { ParseError } from "../../ports/turtle-parser.js";
 export const readOntologyQuerySchema = z.strictObject({});
 export type ReadOntologyQuery = Readonly<z.input<typeof readOntologyQuerySchema>>;
 
-export interface OntologyProjection extends AssertedRelationships {
-  readonly classes: readonly ConceptIri[];
-}
+export type OntologyProjection = OntologyState & AssertedRelationships;
 
 export interface ReadOntologyView {
   readonly revision: Revision;
@@ -20,5 +18,5 @@ export interface ReadOntologyView {
   readonly validation: "not-run";
 }
 
-export type ReadFailure = LoadError | ParseError;
+export type ReadFailure = LoadError | ParseError | "INVALID_DESIGN";
 export type ReadOntologyResult = Result<ReadOntologyView, ReadFailure | "INVALID_USE_CASE_INPUT">;

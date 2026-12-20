@@ -6,6 +6,7 @@ const statusByReadError: Readonly<Record<string, number>> = {
   MODEL_MISSING: 404,
   INVALID_TURTLE: 422,
   INVALID_UTF8: 422,
+  INVALID_DESIGN: 422,
   UNSUPPORTED_MODEL: 422,
 };
 

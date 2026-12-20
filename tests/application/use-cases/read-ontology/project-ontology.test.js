@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { projectOntology } from "../../../../src/application/use-cases/read-ontology/project-ontology.ts";
+import { projectOntology } from "../../../../src/application/ontology/project-ontology.ts";
 
 const rdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const owl = "http://www.w3.org/2002/07/owl#";

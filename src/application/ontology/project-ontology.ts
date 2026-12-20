@@ -1,9 +1,5 @@
-import type { RdfStatement } from "../../ports/turtle-parser.js";
-import type { ReadOntologyView } from "./contract.js";
-
-const rdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-const rdfs = "http://www.w3.org/2000/01/rdf-schema#";
-const owl = "http://www.w3.org/2002/07/owl#";
+import type { RdfStatement } from "../ports/turtle-parser.js";
+import { isDesignAnnotation, owl, rdfType, rdfs, readAnnotations } from "./annotations.js";
 
 type RelationIndex = Map<string, Set<string>>;
 
@@ -25,14 +21,15 @@ function orderedPairs({ index }: { readonly index: RelationIndex }): [string, st
   return pairs;
 }
 
-export function projectOntology({ statements }: { readonly statements: readonly RdfStatement[] }):
-  Pick<ReadOntologyView, "projection" | "coverageWarnings"> {
+export function projectOntology({ statements }: { readonly statements: readonly RdfStatement[] }) {
   const classes = new Set<string>();
   const subclasses: RelationIndex = new Map();
   const disjoint: RelationIndex = new Map();
   const omittedPredicates = new Set<string>();
 
-  for (const { subject, predicate, object } of statements) {
+  for (const statement of statements) {
+    if (isDesignAnnotation(statement)) continue;
+    const { subject, predicate, object } = statement;
     if (subject.kind === "iri" && object.kind === "iri") {
       const from = subject.value;
       const to = object.value;
@@ -58,6 +55,7 @@ export function projectOntology({ statements }: { readonly statements: readonly 
 
   return {
     projection: {
+      ...readAnnotations({ statements }),
       classes: [...classes].sort(),
       subclassEdges: orderedPairs({ index: subclasses }).map(([child, parent]) => ({ child, parent })),
       disjointPairs: orderedPairs({ index: disjoint }),
