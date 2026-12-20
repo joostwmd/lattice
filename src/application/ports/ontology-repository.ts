@@ -13,3 +13,12 @@ export type LoadError = "MODEL_MISSING" | "INVALID_UTF8" | "MODEL_READ_FAILED" |
 export interface OntologyRepository {
   load(input?: { readonly maxBytes: number }): Promise<Result<OntologySnapshot, LoadError>>;
 }
+
+export type SaveError = LoadError | "REVISION_CONFLICT" | "MODEL_LOCKED" | "SAVE_FAILED";
+
+export interface OntologyStore extends OntologyRepository {
+  saveIfCurrent(input: {
+    readonly document: string;
+    readonly expectedRevision: Revision;
+  }): Promise<Result<Revision, SaveError>>;
+}

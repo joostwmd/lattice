@@ -8,6 +8,8 @@ const messages = {
   MODEL_TOO_LARGE: "The ontology exceeds the validation input limit.",
   IMPORTS_DISABLED: "Validation requires a self-contained ontology without imports.",
   REVISION_CONFLICT: "The ontology revision has changed. Read the current revision and retry.",
+  MODEL_LOCKED: "Another writer holds the model lock. Reread after it finishes.",
+  SAVE_FAILED: "The ontology could not be saved. Check directory permissions and reread the model.",
   VALIDATOR_BUSY: "A validation is already running. Retry after it finishes.",
   VALIDATOR_UNAVAILABLE: "The Java validator is unavailable. Use the Lattice image.",
   VALIDATOR_TIMEOUT: "The validator exceeded its time limit.",
