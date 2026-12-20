@@ -25,6 +25,6 @@ COPY --from=validator /validator /opt/lattice/validator
 COPY --from=build /app/dist ./dist
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/lattice
 USER bun
-EXPOSE 4310
+EXPOSE 4310 4311
 ENTRYPOINT ["lattice"]
 CMD ["serve"]

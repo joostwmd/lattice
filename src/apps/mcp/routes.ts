@@ -1,17 +1,11 @@
-import { timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createMcpServer, type McpOptions } from "./server.js";
 
-export function createMcpRoutes({ token, ...options }: McpOptions & { readonly token: string }) {
+export function createMcpRoutes(options: McpOptions) {
   const routes = new Hono();
-  const credential = Buffer.from(`Bearer ${token}`);
 
-  routes.all("/", async c => {
-    const supplied = Buffer.from(c.req.header("authorization") ?? "");
-    if (supplied.length !== credential.length || !timingSafeEqual(supplied, credential)) {
-      return c.body(null, 401, { "WWW-Authenticate": 'Bearer realm="Lattice"' });
-    }
+  routes.all("/mcp", async c => {
     if (c.req.method !== "POST") return c.body(null, 405, { Allow: "POST" });
 
     // Stateless JSON transport: each POST owns its server through the completed response.

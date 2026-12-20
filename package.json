@@ -12,12 +12,12 @@
   },
   "scripts": {
     "lattice": "bun src/apps/cli/main.ts",
-    "serve": "bun src/apps/api/main.ts",
+    "serve": "bun src/apps/local/main.ts",
     "demo": "bun scripts/create-demo-project.ts",
     "typecheck": "tsc --noEmit && bun run --cwd src/apps/web typecheck",
     "test": "bun test",
     "build:web": "bun run --cwd src/apps/web build",
-    "build": "bun run build:web && bun build src/apps/api/main.ts --target=bun --outfile=dist/api/main.js && bun build src/apps/cli/main.ts --target=bun --outfile=dist/cli/main.js"
+    "build": "bun run build:web && bun build src/apps/local/main.ts --target=bun --outfile=dist/local/main.js && bun build src/apps/cli/main.ts --target=bun --outfile=dist/cli/main.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

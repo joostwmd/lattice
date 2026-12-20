@@ -5,16 +5,15 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FileOntologyRepository } from "../../../src/infrastructure/filesystem/file-ontology-repository.ts";
 import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
-import { resolveCredential } from "../../../src/apps/mcp/credential.ts";
-import { createApiRoutes } from "../../../src/apps/api/routes.ts";
+import { startListeners } from "../../../src/apps/local/listeners.ts";
 
-const main = fileURLToPath(new URL("../../../src/apps/api/main.ts", import.meta.url));
+const main = fileURLToPath(new URL("../../../src/apps/local/main.ts", import.meta.url));
 const store = readFileSync(new URL("../../fixtures/online-store.ttl", import.meta.url));
 const cleanup = [];
 
@@ -36,35 +35,28 @@ function fixture() {
 }
 
 async function listen({ modelDir, webDir, validator }) {
-  const routes = createApiRoutes({
-    dependencies: {
-      repository: new FileOntologyRepository({ modelDir }),
-      parser: new N3TurtleParser(),
-    },
-    validator,
-    project: "online store",
-    token: "test-token",
-    webDir,
+  const { api, mcp } = startListeners({
+    hostname: "127.0.0.1", apiPort: 0, mcpPort: 0,
+    repository: new FileOntologyRepository({ modelDir }),
+    parser: new N3TurtleParser(),
+    validator, project: "online store", webDir,
   });
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: routes.fetch });
-  cleanup.push(() => server.stop(true));
-  return `http://127.0.0.1:${server.port}`;
+  cleanup.push(() => Promise.all([api.stop(true), mcp.stop(true)]));
+  return { url: `http://127.0.0.1:${api.port}`, mcpUrl: `http://127.0.0.1:${mcp.port}` };
 }
 
-async function connect({ url, token }) {
+async function connect({ mcpUrl }) {
   const client = new Client({ name: "test", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
-    requestInit: { headers: { Authorization: `Bearer ${token}` } },
-  }));
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${mcpUrl}/mcp`)));
   cleanup.push(() => client.close());
   return client;
 }
 
-test("the public canvas and authenticated MCP client see the same fresh, read-only projection", async () => {
+test("the canvas and tokenless MCP client see the same fresh projection on separate listeners", async () => {
   const project = fixture();
-  const url = await listen(project);
+  const { url, mcpUrl } = await listen(project);
   expect(await (await fetch(url)).text()).toBe("<title>Lattice</title>");
-  const client = await connect({ url, token: "test-token" });
+  const client = await connect({ mcpUrl });
   const { tools } = await client.listTools();
   expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology"]);
   expect(tools[0].annotations.readOnlyHint).toBe(true);
@@ -95,8 +87,8 @@ test("the public canvas and authenticated MCP client see the same fresh, read-on
 
 test("model failures reach HTTP and MCP clients with the same public error", async () => {
   const project = fixture();
-  const url = await listen(project);
-  const client = await connect({ url, token: "test-token" });
+  const { url, mcpUrl } = await listen(project);
+  const client = await connect({ mcpUrl });
   for (const [bytes, status, code] of [[Buffer.from("bad turtle"), 422, "INVALID_TURTLE"], [undefined, 404, "MODEL_MISSING"]]) {
     if (bytes) writeFileSync(project.file, bytes);
     else rmSync(project.file);
@@ -111,27 +103,22 @@ test("model failures reach HTTP and MCP clients with the same public error", asy
   }
 });
 
-test("only local hostnames and same-origin browser reads are accepted, and MCP always requires its token", async () => {
-  const url = await listen(fixture());
+test("both listeners check Host and Origin and expose only their own routes", async () => {
+  const { url, mcpUrl } = await listen(fixture());
   for (const headers of [{ Host: "example.com" }, { Origin: "https://example.com" }, { Origin: "http://localhost:9000" }]) {
-    expect((await fetch(`${url}/api/model`, { headers })).status).toBe(403);
+    expect((await fetch(url + "/api/model", { headers })).status).toBe(403);
+    expect((await fetch(mcpUrl + "/mcp", { method: "POST", headers })).status).toBe(403);
   }
   const forwarded = { Host: "localhost:7654", Origin: "http://localhost:7654" };
-  expect((await fetch(`${url}/api/model`, { headers: forwarded })).status).toBe(200);
-  expect((await fetch(`${url}/api/model`, { method: "PUT" })).status).toBe(405);
-  expect((await fetch(`${url}/mcp`, { method: "POST" })).status).toBe(401);
-  expect((await fetch(`${url}/mcp`, { method: "POST", headers: { Authorization: "Bearer incorrect" } })).status).toBe(401);
-});
-
-test("mounts MCP only at /mcp and retains method, challenge and response headers", async () => {
-  const url = await listen(fixture());
-  const denied = await fetch(url + "/mcp", { method: "POST" });
-  expect(denied.headers.get("www-authenticate")).toBe('Bearer realm="Lattice"');
-  for (const [path, method, status, allow] of [
-    ["/mcp", "GET", 405, "POST"], ["/mcp", "DELETE", 405, "POST"],
-    ["/api/model", "HEAD", 405, "GET"], ["/mcp/", "GET", 404, null],
+  expect((await fetch(url + "/api/model", { headers: forwarded })).status).toBe(200);
+  for (const [endpoint, method, status, allow] of [
+    [url + "/mcp", "GET", 404, null], [url + "/mcp", "POST", 405, "GET"],
+    [url + "/api/model", "HEAD", 405, "GET"], [url + "/api/model", "PUT", 405, "GET"],
+    [mcpUrl + "/mcp", "GET", 405, "POST"], [mcpUrl + "/mcp", "DELETE", 405, "POST"],
+    [mcpUrl + "/mcp/", "GET", 404, null], [mcpUrl + "/api/model", "GET", 404, null],
+    [mcpUrl + "/", "GET", 404, null],
   ]) {
-    const response = await fetch(url + path, { method, headers: { Authorization: "Bearer test-token" } });
+    const response = await fetch(endpoint, { method });
     expect(response.status).toBe(status);
     expect(response.headers.get("allow")).toBe(allow);
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -139,40 +126,24 @@ test("mounts MCP only at /mcp and retains method, challenge and response headers
   }
 });
 
-test("startup generates a private per-process MCP credential", async () => {
+test("startup serves one project on two independent ports without generating credentials", async () => {
   const { root, modelDir } = fixture();
-  const env = { ...process.env, LATTICE_MODEL_DIR: modelDir, LATTICE_PORT: "0", TMPDIR: root };
-  for (const key of ["LATTICE_PROJECT_NAME", "LATTICE_LISTEN_HOST", "LATTICE_MCP_TOKEN", "LATTICE_MCP_TOKEN_FILE"]) delete env[key];
+  const env = { ...process.env, LATTICE_MODEL_DIR: modelDir, LATTICE_PORT: "0", LATTICE_MCP_PORT: "0", TMPDIR: root };
+  delete env.LATTICE_PROJECT_NAME;
+  delete env.LATTICE_LISTEN_HOST;
   const child = spawn(process.execPath, [main], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(child, "exit");
   cleanup.push(async () => { child.kill(); await exited; });
-  const [out, err] = await Promise.race([
-    Promise.all([once(child.stdout, "data"), once(child.stderr, "data")]),
+  const [out] = await Promise.race([
+    once(child.stdout, "data"),
     exited.then(([code]) => { throw new Error(`Lattice exited during startup (${code})`); }),
   ]);
-  const [, port] = /listening on 127\.0\.0\.1:(\d+)/.exec(out[0]);
-  const [, file] = /MCP bearer token file: (.+)/.exec(err[0]);
-  const token = readFileSync(file, "utf8").trim();
-  expect(token.length).toBeGreaterThan(32);
-  expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(out[0].toString() + err[0].toString()).not.toContain(token);
-  const client = await connect({ url: `http://127.0.0.1:${port}`, token });
+  const [, url, mcpUrl] = /Canvas (http:\/\/127\.0\.0\.1:\d+)  MCP (http:\/\/127\.0\.0\.1:\d+)\/mcp/.exec(out);
+  expect(mcpUrl).not.toEqual(url);
+  const client = await connect({ mcpUrl });
   expect((await client.callTool({ name: "read_ontology" })).structuredContent.project).toBe("store");
-});
-
-test("the configured credential file rotates privately and the configured bearer takes precedence", () => {
-  const { root, modelDir, webDir, file } = fixture();
-  const tokenFile = join(root, "mcp-token");
-  const options = { modelDir, webDir, tokenFile };
-  const first = resolveCredential(options);
-  const second = resolveCredential(options);
-  expect(second.token).not.toBe(first.token);
-  expect(readFileSync(tokenFile, "utf8").trim()).toBe(second.token);
-  expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
-  expect(resolveCredential({ ...options, token: "explicit" })).toEqual({ token: "explicit" });
-  expect(readFileSync(tokenFile, "utf8").trim()).toBe(second.token);
-  expect(() => resolveCredential({ ...options, tokenFile: file })).toThrow();
-  expect(readFileSync(file)).toEqual(store);
+  expect((await (await fetch(url + "/api/model")).json()).project).toBe("store");
+  expect(readdirSync(root).sort()).toEqual(["dist", "store"]);
 });
 
 test("MCP validation checks the requested revision and keeps logical findings in the report", async () => {
@@ -181,8 +152,8 @@ test("MCP validation checks the requested revision and keeps logical findings in
     findings: [{ code: "INCONSISTENT_ONTOLOGY" }] };
   const documents = [];
   const validator = { async check({ document }) { documents.push(document); return { ok: true, value: report }; } };
-  const url = await listen({ ...project, validator });
-  const client = await connect({ url, token: "test-token" });
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
   const revision = createHash("sha256").update(store).digest("hex");
   const check = expectedRevision => client.callTool({ name: "validate_ontology", arguments: { expectedRevision } });
   expect((await check("0".repeat(64))).structuredContent.error.code).toBe("REVISION_CONFLICT");
@@ -208,8 +179,8 @@ test("a late report stays off the new revision; a timeout and retry reach the ca
   const passed = { profile: "passed", consistency: "passed", classSatisfiability: "passed", findings: [], unsatisfiableClasses: [] };
   let answer = finish.promise;
   const validator = { async check() { started.resolve(); return answer; } };
-  const url = await listen({ ...project, validator });
-  const client = await connect({ url, token: "test-token" });
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
   const check = () => client.callTool({ name: "validate_ontology", arguments: {} });
   const model = async () => (await (await fetch(url + "/api/model")).json());
   const late = check();

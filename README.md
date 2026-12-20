@@ -1,6 +1,6 @@
 # Lattice
 
-Lattice reads a project's Turtle ontology, shows its asserted class relationships on a read-only canvas, and checks its logic on demand with OWLAPI and HermiT. A local Docker image includes the React Flow and shadcn/ui canvas, an authenticated MCP endpoint for a coding agent, and a one-shot CLI.
+Lattice lets a developer and a coding agent explore a project’s Turtle ontology. One Docker image runs the read-only canvas, a separate local MCP listener, and OWLAPI with HermiT. The CLI can also read and validate the same file.
 
 ## Run the online store in Docker
 
@@ -10,7 +10,7 @@ From this checkout, run
 docker compose -f docker/compose.dev.yaml up --build -d
 ```
 
-Open [the canvas](http://127.0.0.1:4310). Compose builds `lattice:dev` and mounts `examples/online-store/.lattice/` read-only at `/model`. Edit `ontology.ttl` on the host. The next read sees the file directly, including edits made by replacing it on save. The canvas refreshes automatically and shows a read error if an edit breaks Turtle syntax.
+Open [the canvas](http://127.0.0.1:4310). Compose builds `lattice:dev` and mounts only `examples/online-store/.lattice/` at `/model` as a read-only mount. The host owns `ontology.ttl` and Git. The next read sees the file directly, including edits made by replacing it on save. The canvas refreshes automatically and shows a read error if an edit breaks Turtle syntax.
 
 Read the same revision through the CLI or the browser's JSON endpoint.
 
@@ -19,7 +19,9 @@ docker compose -f docker/compose.dev.yaml run --rm --no-deps lattice read
 curl -sS http://127.0.0.1:4310/api/model
 ```
 
-The server publishes one loopback port. To stop the checkout's instance, use `docker compose -f docker/compose.dev.yaml down`. The model stays on the host. Set `LATTICE_HOST_PORT` when running several projects and use that port in the client URLs.
+Compose publishes two loopback ports. Port `4310` serves the canvas and `GET /api/model`. Port `4311` serves Streamable HTTP at `POST /mcp`. Both check Host and Origin. Any local process that can reach MCP can read and validate without a credential. Keep the ports bound to loopback. For additional instances, give each project its own `LATTICE_HOST_PORT` and `LATTICE_MCP_HOST_PORT`.
+
+Stop the checkout’s instance with `docker compose -f docker/compose.dev.yaml down`. The model stays on the host.
 
 ### Validate the mounted ontology
 
@@ -41,28 +43,26 @@ bun tests/infrastructure/hermit/docker-check.ts lattice:dev
 
 ### Connect a coding agent
 
-The Streamable HTTP endpoint is `http://127.0.0.1:4310/mcp`. Call `read_ontology` with `{}` to obtain the project and current SHA-256 revision. Call `validate_ontology` with `{}` or `{"expectedRevision":"<sha256>"}` for the validation report. A completed check returns structured findings, including when a logical stage fails. The server requires a bearer token. By default it generates one on startup in a private file held in container memory.
-
-For Codex, run these commands from the Lattice checkout and launch the harness from the same shell. In a standalone project, omit `-f docker/compose.dev.yaml` and use the project's port.
+For Codex, point the project’s MCP entry at the dedicated listener. Replace any previous entry that pointed at port 4310 or used a bearer token. Use distinct names and ports for simultaneous projects.
 
 ```sh
-export LATTICE_AGENT_TOKEN="$(docker compose -f docker/compose.dev.yaml exec -T lattice cat /run/lattice/mcp-token)"
-codex mcp add lattice-online-store --url http://127.0.0.1:4310/mcp --bearer-token-env-var LATTICE_AGENT_TOKEN
+codex mcp add lattice-online-store --url http://127.0.0.1:4311/mcp
 ```
-
-After restarting the container, refresh the variable before starting the harness. For a stable credential, set `LATTICE_MCP_TOKEN` before starting Compose and give the harness the same value in `LATTICE_AGENT_TOKEN`. Use a distinct server name and URL for each project.
 
 ### Try a standalone project
 
-After building the image, create a disposable Git repository. The command requires a new destination and defaults to `.dev/online-store/`.
+After building the image, create a disposable Git repository. The command copies the current store example and Compose file into a new directory and creates a baseline commit there. If you have been experimenting with the example, those edits also appear in the copy.
 
 ```sh
 bun run demo
 cd .dev/online-store
-LATTICE_HOST_PORT=4311 docker compose up -d
+LATTICE_HOST_PORT=4320 LATTICE_MCP_HOST_PORT=4321 docker compose up -d
+codex mcp add lattice-demo --url http://127.0.0.1:4321/mcp
 ```
 
-Open [the disposable store](http://127.0.0.1:4311). Edit `.lattice/ontology.ttl` and inspect the change with `git diff`. To run the local image against another project, copy [docker/compose.yaml](docker/compose.yaml) next to that project's `.lattice/` directory, set `LATTICE_PROJECT_NAME`, and run `docker compose up -d` there.
+Open [the disposable store](http://127.0.0.1:4320) and start Codex in its directory. Ask the agent to use `lattice-demo` to check whether the store can have an Ebook. If the example declares Ebook under both disjoint categories, the canvas flags the impossible class. For a passing exercise, start with the [clean seed](tests/fixtures/online-store.ttl) in the disposable project.
+
+To use another project, copy [docker/compose.yaml](docker/compose.yaml) next to its `.lattice/` directory, set `LATTICE_PROJECT_NAME`, and run `docker compose up -d` there.
 
 ## Development
 
@@ -95,8 +95,9 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | Location | Responsibility |
 | --- | --- |
 | `src/apps/cli/main.ts` | Select the project and invoke the typed read or validation use case. |
-| `src/apps/api/` | Start the project’s Bun listener, serve the canvas and model route, and mount MCP. |
-| `src/apps/mcp/` | Authenticate the Hono endpoint and expose read and validate as MCP tools. |
+| `src/apps/local/` | Select one project, create its adapters and start both Hono listeners in one Bun process. |
+| `src/apps/api/` | Serve the read-only web assets, model and revision-matched validation report. |
+| `src/apps/mcp/` | Expose read and validate as MCP tools on a dedicated listener. |
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
 | `src/application/` | Read and validation use cases, outbound ports, revision checks and the asserted projection. |
