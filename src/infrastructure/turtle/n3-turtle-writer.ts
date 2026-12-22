@@ -1,24 +1,25 @@
+import { createHash } from "node:crypto";
 import { DataFactory, Writer } from "n3";
-import type { Result } from "../../application/execution/result.js";
-import type { Assertion, ParseError, TurtleWriter } from "../../application/ports/turtle-parser.js";
+import type { EditResult, TurtleEdit, TurtleWriter } from "../../application/ports/turtle-parser.js";
 import { LatticeError } from "../../domain/errors.js";
+import { removeAssertion } from "./remove-assertion.js";
 
 export class N3TurtleWriter implements TurtleWriter {
-  append({ document, assertions }: {
-    readonly document: string;
-    readonly assertions: readonly Assertion[];
-  }): Result<string, ParseError> {
+  edit({ document, added, removed }: TurtleEdit): EditResult {
     try {
+      const source = removed ? removeAssertion({ document, removed }) : document;
       const { literal, namedNode, quad } = DataFactory;
-      const triples = assertions.map(({ subject, predicate, object }) => quad(
+      const triples = added.map(({ subject, predicate, object }) => quad(
         namedNode(subject), namedNode(predicate),
         object.kind === "iri" ? namedNode(object.value) : literal(object.value),
       ));
       // Absolute N-Triples are valid Turtle regardless of local prefix and base directives.
       const suffix = new Writer({ format: "N-Triples" }).quadsToString(triples);
-      return { ok: true, value: document + "\n" + suffix };
+      const candidate = suffix ? source + "\n" + suffix : source;
+      const revision = createHash("sha256").update(candidate, "utf8").digest("hex");
+      return { ok: true, value: { document: candidate, revision } };
     } catch (cause) {
-      return { ok: false, error: new LatticeError({ code: "UNSUPPORTED_MODEL", cause }) };
+      return { ok: false, error: new LatticeError({ code: removed ? "UNSUPPORTED_EDIT" : "UNSUPPORTED_MODEL", cause }) };
     }
   }
 }

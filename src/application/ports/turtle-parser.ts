@@ -1,4 +1,5 @@
 import type { Result } from "../execution/result.js";
+import type { OntologySnapshot } from "./ontology-repository.js";
 
 interface NamedNode {
   readonly kind: "iri";
@@ -35,9 +36,18 @@ export interface Assertion {
   readonly object: NamedNode | { readonly kind: "literal"; readonly value: string };
 }
 
+export interface NamedAssertion extends Assertion {
+  readonly object: NamedNode;
+}
+
+export interface TurtleEdit {
+  readonly document: string;
+  readonly added: readonly Assertion[];
+  readonly removed: NamedAssertion | null;
+}
+
+export type EditResult = Result<OntologySnapshot, "UNSUPPORTED_MODEL" | "UNSUPPORTED_EDIT">;
+
 export interface TurtleWriter {
-  append(input: {
-    readonly document: string;
-    readonly assertions: readonly Assertion[];
-  }): Result<string, ParseError>;
+  edit(input: TurtleEdit): EditResult;
 }

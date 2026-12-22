@@ -69,14 +69,14 @@ export class ApplyOntologyChange extends UseCase<
       throw error;
     }
 
-    const candidate = writer.append({ document, assertions: changeAssertions({ statements, change, reason }) });
+    const candidate = writer.edit({ document, added: changeAssertions({ statements, change, reason }), removed: null });
     if (!candidate.ok) return candidate;
-    const checked = await validator.check({ document: candidate.value });
+    const checked = await validator.check({ document: candidate.value.document });
     if (!checked.ok) return checked;
     const report = checked.value;
     if (report.classSatisfiability !== "passed") return { ok: false, error: new RejectedChange({ report }) };
 
-    const saved = await repository.saveIfCurrent({ document: candidate.value, expectedRevision });
+    const saved = await repository.saveIfCurrent({ document: candidate.value.document, expectedRevision });
     if (!saved.ok) return saved;
     return { ok: true, value: { revision: saved.value, change, reason, report } };
   }

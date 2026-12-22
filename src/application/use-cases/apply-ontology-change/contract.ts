@@ -27,7 +27,7 @@ export interface AppliedChange {
 }
 
 export type ChangeFailure = SaveError | ParseError | ValidatorError | "IRI_IN_USE" | "UNKNOWN_CLASS"
-  | "DUPLICATE_AGGREGATE" | "INVALID_DESIGN" | "CHANGE_REJECTED";
+  | "DUPLICATE_AGGREGATE" | "INVALID_DESIGN" | "UNSUPPORTED_EDIT" | "CHANGE_REJECTED";
 
 export class RejectedChange extends LatticeError<"CHANGE_REJECTED"> {
   constructor(private readonly rejection: { readonly report: ValidationReport }) {
