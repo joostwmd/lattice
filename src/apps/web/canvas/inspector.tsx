@@ -70,6 +70,10 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
         <code className="iri-value">{iri}</code>
         {model.projection.classDecisions?.filter(decision => decision.iri === iri).map(({ reason }) =>
           <p key={reason} className="decision-reason"><strong>Why this class exists</strong>{reason}</p>)}
+        {model.projection.subclassRemovals?.filter(removal => removal.iri === iri).map(({ parentIri, reason }) =>
+          <p key={JSON.stringify([parentIri, reason])} className="decision-reason">
+            <strong title={parentIri}>Removed parent · {iriLabel({ iri: parentIri })}</strong>{reason}
+          </p>)}
       </section>
       <DomainDesign model={model} selection={iri} choose={choose} />
       {relations.map(({ title, values, icon: Icon }) => (
