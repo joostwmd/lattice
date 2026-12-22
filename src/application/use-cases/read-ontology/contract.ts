@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { AssertedRelationships } from "../../../domain/ontology/asserted-relationships.js";
 import type { OntologyState } from "../../../domain/ontology/ontology.js";
 import type { Result } from "../../execution/result.js";
 import type { LoadError, Revision } from "../../ports/ontology-repository.js";
@@ -9,7 +8,7 @@ import type { ParseError } from "../../ports/turtle-parser.js";
 export const readOntologyQuerySchema = z.strictObject({});
 export type ReadOntologyQuery = Readonly<z.input<typeof readOntologyQuerySchema>>;
 
-export type OntologyProjection = OntologyState & AssertedRelationships;
+export type OntologyProjection = OntologyState;
 
 export interface ReadOntologyView {
   readonly revision: Revision;
