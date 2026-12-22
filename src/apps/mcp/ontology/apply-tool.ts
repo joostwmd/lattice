@@ -13,9 +13,9 @@ export function registerApplyTool({ server, project, apply }: {
   readonly apply: RunChange;
 }) {
   server.registerTool("apply_ontology_change", {
-    description: "Add a named subclass or define an aggregate in a bounded context. Check the revision and validate before saving.",
+    description: "Save an approved subclass addition, asserted subclass edge removal, or aggregate definition. Pass the preview's candidateRevision as expectedCandidateRevision to save only the reviewed change. Rechecks the revision and validates before saving.",
     inputSchema: applyOntologyChangeCommandSchema,
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, command => toolResult({
     result: apply({ command }),
     metadata: { project },

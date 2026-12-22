@@ -60,7 +60,9 @@ test("the canvas and tokenless MCP client see the same fresh projection on separ
   expect(await (await fetch(url)).text()).toBe("<title>Lattice</title>");
   const client = await connect({ mcpUrl });
   const { tools } = await client.listTools();
-  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology", "apply_ontology_change"]);
+  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology", "preview_ontology_change", "apply_ontology_change"]);
+  expect(tools[2].annotations.readOnlyHint).toBe(true);
+  expect(tools[3].annotations.destructiveHint).toBe(true);
   expect(tools[0].annotations.readOnlyHint).toBe(true);
   expect(tools[0].inputSchema.additionalProperties).toBe(false);
   const extraInput = await client.callTool({ name: "read_ontology", arguments: { project: "another" } });
@@ -208,6 +210,112 @@ const ns = "https://example.com/store#";
 const add = { kind: "addSubclass", iri: ns + "Audiobook", parentIri: ns + "DigitalProduct" };
 const reason = 'A "download" line.\n<urn:other> a <urn:Injected> .';
 const passed = { profile: "passed", consistency: "passed", classSatisfiability: "passed", findings: [], unsatisfiableClasses: [] };
+
+const repair = { kind: "removeSubclassOf", iri: ns + "Ebook", parentIri: ns + "PhysicalProduct" };
+const impossible = {
+  profile: "passed", consistency: "passed", classSatisfiability: "failed", unsatisfiableClasses: [repair.iri],
+  findings: [{ code: "UNSATISFIABLE_CLASS", iri: repair.iri }],
+};
+
+test("preview keeps the Ebook warning visible until MCP saves the same validated repair", async () => {
+  const project = fixture();
+  const original = store + ":Ebook rdfs:subClassOf :PhysicalProduct .\n";
+  writeFileSync(project.file, original);
+  const documents = [];
+  const validator = { async check({ document }) {
+    documents.push(document);
+    return { ok: true, value: document === original ? impossible : passed };
+  } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const model = async () => (await (await fetch(url + "/api/model")).json());
+  const expectedRevision = (await model()).revision;
+  await client.callTool({ name: "validate_ontology", arguments: { expectedRevision } });
+  const before = await model();
+  expect(before.latestValidation.report).toEqual(impossible);
+
+  const proposal = { expectedRevision, change: repair, reason };
+  const preview = await client.callTool({ name: "preview_ontology_change", arguments: proposal });
+  expect(preview.isError).toBe(false);
+  const candidateRevision = createHash("sha256").update(documents[1]).digest("hex");
+  expect(preview.structuredContent).toMatchObject({
+    project: "online store", baseRevision: expectedRevision, candidateRevision, change: repair,
+    reason, canApply: true, report: passed,
+  });
+  const { diff } = preview.structuredContent;
+  expect(diff.removed).toEqual([{ subject: repair.iri, predicate: "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+    object: { kind: "iri", value: repair.parentIri } }]);
+  expect(diff.added.map(assertion => assertion.predicate)).toContain("urn:lattice:removedSubclassOf");
+  expect(preview.structuredContent.document).toBeUndefined();
+  expect(await model()).toEqual(before);
+  expect(readFileSync(project.file, "utf8")).toBe(original);
+  expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
+
+  const command = { ...proposal, expectedCandidateRevision: candidateRevision };
+  const changed = await client.callTool({ name: "apply_ontology_change", arguments: { ...command, reason: "Changed" } });
+  expect(changed.structuredContent.error.code).toBe("PREVIEW_MISMATCH");
+  expect(documents).toHaveLength(2);
+  expect(await model()).toEqual(before);
+  const applied = await client.callTool({ name: "apply_ontology_change", arguments: command });
+  expect(applied.structuredContent).toMatchObject({ revision: candidateRevision, report: passed, change: repair, reason });
+  const saved = readFileSync(project.file, "utf8");
+  expect(documents).toEqual([original, saved, saved]);
+  expect(saved.startsWith(store.toString())).toBe(true);
+  const after = await model();
+  expect(after.latestValidation).toMatchObject({ revision: candidateRevision, report: passed });
+  expect(after.projection.classes).toEqual(before.projection.classes);
+  expect(after.projection.disjointPairs).toEqual(before.projection.disjointPairs);
+  expect(after.projection.subclassEdges).toEqual(before.projection.subclassEdges.filter(
+    edge => edge.child !== repair.iri || edge.parent !== repair.parentIri));
+  expect(after.projection.classDecisions).toBeUndefined();
+  expect(after.projection.subclassRemovals).toEqual([{ iri: repair.iri, parentIri: repair.parentIri, reason }]);
+  expect(after.coverageWarnings).toEqual([]);
+  expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
+});
+
+test("failed validation is a preview result while timeout, stale revisions and unsafe removals are errors", async () => {
+  const project = fixture();
+  let answer = { ok: true, value: impossible };
+  let calls = 0;
+  const validator = { async check() { calls++; return answer; } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const expectedRevision = createHash("sha256").update(store).digest("hex");
+  const preview = change => client.callTool({ name: "preview_ontology_change", arguments: { expectedRevision, change, reason } });
+  for (const change of [repair, { ...repair, parentIri: ns + "Product" }]) {
+    expect((await preview(change)).structuredContent.error.code).toBe("SUBCLASS_NOT_ASSERTED");
+  }
+  expect(calls).toBe(0);
+  const blocked = await preview(add);
+  expect(blocked.isError).toBe(false);
+  expect(blocked.structuredContent).toMatchObject({ canApply: false, report: impossible, diff: { removed: [] } });
+  const command = { expectedRevision, change: add, reason, expectedCandidateRevision: blocked.structuredContent.candidateRevision };
+  const rejected = await client.callTool({ name: "apply_ontology_change", arguments: command });
+  expect(rejected.structuredContent.error).toMatchObject({ code: "CHANGE_REJECTED", report: impossible });
+  answer = { ok: false, error: new LatticeError({ code: "VALIDATOR_TIMEOUT" }) };
+  expect((await preview(add)).structuredContent.error.code).toBe("VALIDATOR_TIMEOUT");
+  expect((await (await fetch(url + "/api/model")).json()).latestValidation).toBeNull();
+  expect(readFileSync(project.file)).toEqual(store);
+
+  answer = { ok: true, value: passed };
+  const aggregate = { kind: "defineAggregate", context: "Catalog", name: "Book", rootIri: repair.iri, invariants: ["A rule"] };
+  const valid = await preview(aggregate);
+  expect(valid.structuredContent).toMatchObject({ canApply: true, report: passed, change: aggregate });
+  const external = store + ":Extra rdfs:subClassOf :Ebook .\n";
+  writeFileSync(project.file, external);
+  expect((await preview(add)).structuredContent.error.code).toBe("REVISION_CONFLICT");
+  const stale = await client.callTool({ name: "apply_ontology_change", arguments: {
+    expectedRevision, change: aggregate, reason, expectedCandidateRevision: valid.structuredContent.candidateRevision,
+  } });
+  expect(stale.structuredContent.error.code).toBe("REVISION_CONFLICT");
+  const unsafe = await client.callTool({ name: "preview_ontology_change", arguments: {
+    expectedRevision: createHash("sha256").update(external).digest("hex"), reason,
+    change: { kind: "removeSubclassOf", iri: ns + "Extra", parentIri: repair.iri },
+  } });
+  expect(unsafe.structuredContent.error.code).toBe("UNSUPPORTED_EDIT");
+  expect(calls).toBe(4);
+  expect(readFileSync(project.file, "utf8")).toBe(external);
+});
 
 test("only MCP can save a validated subclass and explicit aggregate, with reasons and matching canvas reports", async () => {
   const project = fixture();

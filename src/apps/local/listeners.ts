@@ -3,6 +3,7 @@ import type { OntologyStore } from "../../application/ports/ontology-repository.
 import type { OntologyValidator } from "../../application/ports/ontology-validator.js";
 import type { TurtleParser, TurtleWriter } from "../../application/ports/turtle-parser.js";
 import { ApplyOntologyChange } from "../../application/use-cases/apply-ontology-change/apply-ontology-change.js";
+import { PreviewOntologyChange } from "../../application/use-cases/preview-ontology-change/preview-ontology-change.js";
 import { ValidateOntology } from "../../application/use-cases/validate-ontology/validate-ontology.js";
 import { LatestValidation } from "../api/canvas/latest-validation.js";
 import { createApiRoutes } from "../api/routes.js";
@@ -49,16 +50,16 @@ export function startListeners(options: ListenerOptions) {
   if (apiPort !== 0 && apiPort === mcpPort) throw new Error("Use different ports for the API and MCP.");
   const latestValidation = new LatestValidation();
   const dependencies = { repository, parser };
+  const changeDependencies = { ...dependencies, validator, writer: options.writer };
   const canvas = createApiRoutes({ project, webDir, dependencies, latestValidation });
   const tools = createMcpRoutes({
     project, dependencies,
     validate: ({ query }) => latestValidation.observe({
       result: new ValidateOntology({ query, dependencies: { repository, validator } }).execute(),
     }),
+    preview: ({ query }) => new PreviewOntologyChange({ query, dependencies: changeDependencies }).execute(),
     apply: async ({ command }) => {
-      const result = await new ApplyOntologyChange({
-        command, dependencies: { repository, parser, validator, writer: options.writer },
-      }).execute();
+      const result = await new ApplyOntologyChange({ command, dependencies: changeDependencies }).execute();
       if (result.ok) latestValidation.recordSaved(result.value);
       return result;
     },
