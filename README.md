@@ -69,7 +69,25 @@ Ask the agent to add Audiobook under DigitalProduct because the store now sells 
 ### Model changes through MCP
 
 1. Call `read_ontology` with `{}` and check the returned project and revision. Call `validate_ontology` with `expectedRevision` to check that exact snapshot.
-2. Call `apply_ontology_change` with the returned SHA-256 revision, a business reason and one change. For example, replace the revision placeholder in this request.
+2. Call `preview_ontology_change` with the saved revision, a business reason and one change. For example, if the store has mistakenly classified Ebook under both disjoint categories, preview this repair.
+
+```json
+{
+  "expectedRevision": "<current SHA-256>",
+  "reason": "Ebooks are downloads. The store ships no physical copy.",
+  "change": {
+    "kind": "removeSubclassOf",
+    "iri": "https://example.com/store#Ebook",
+    "parentIri": "https://example.com/store#PhysicalProduct"
+  }
+}
+```
+
+3. Review `diff.added`, `diff.removed`, the reason and the validation `report`. The preview identifies the saved `baseRevision` and the proposed `candidateRevision`. A completed check with findings returns `canApply: false`. Preview leaves the file and canvas unchanged.
+4. After approval, call `apply_ontology_change` with the same request plus `expectedCandidateRevision` set to the preview's `candidateRevision`. Apply rebuilds and checks the candidate. A different candidate returns `PREVIEW_MISMATCH`. A changed source returns `REVISION_CONFLICT`. Reread and preview again in either case. Existing callers can omit the candidate hash, which skips the comparison to a reviewed preview.
+5. Reread the saved revision. The canvas refreshes automatically and shows the reason under the child's class details.
+
+To add a new subclass, preview and apply a request like this one.
 
 ```json
 {
@@ -83,7 +101,7 @@ Ask the agent to add Audiobook under DigitalProduct because the store now sells 
 }
 ```
 
-3. Reread before the next change. To record a design decision, supply a fresh revision and reason with a `change` like the following.
+To record a design decision, supply a fresh revision and reason with a `change` like the following.
 
 ```json
 {
@@ -97,7 +115,9 @@ Ask the agent to add Audiobook under DigitalProduct because the store now sells 
 
 A bounded context can have several aggregates. Each has a unique name and root within that context. The inspector groups them by context and links each root to its class. The same class may play a role in several contexts. Invariants are business rules for developers to implement. HermiT checks the OWL axioms only.
 
-Lattice appends absolute Turtle statements to the original bytes, preserving comments, prefixes, line endings and unrelated axioms. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the subclass reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
+Lattice appends new statements as absolute Turtle. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the subclass reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
+
+`removeSubclassOf` removes all occurrences of one exact, asserted, named edge. It handles standalone triples and comma or semicolon lists, preserves comments and unrelated statements, and reparses the result to check that only the requested assertion disappeared. An absent or inferred edge returns `SUBCLASS_NOT_ASSERTED`. An unsafe edit, including one that would drop a class from the projection, returns `UNSUPPORTED_EDIT`. Other paths may still imply the same relationship. The declared annotation `urn:lattice:removedSubclassOf` records the former parent IRI and reason on the child. These appear in `subclassRemovals` separately from current relationships.
 
 The validator receives the exact candidate before saving. Any profile failure, inconsistency, impossible class or runner failure blocks the change. A rejected candidate’s findings go to the caller. The canvas only shows reports for saved revisions. A successful write replaces the file and returns its new revision. Lattice leaves the Git diff for review.
 
@@ -136,10 +156,10 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | `src/apps/cli/main.ts` | Select the project and invoke the typed read or validation use case. |
 | `src/apps/local/` | Select one project, create its adapters and start both Hono listeners in one Bun process. |
 | `src/apps/api/` | Serve the read-only web assets, model and revision-matched validation report. |
-| `src/apps/mcp/` | Expose read, validate and apply as MCP tools on a dedicated listener. |
+| `src/apps/mcp/` | Expose read, validate, preview and apply as MCP tools on a dedicated listener. |
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
-| `src/application/` | Read, validate and apply use cases, outbound ports, revision checks and shared RDF mapping. |
+| `src/application/` | Read, validate, preview and apply use cases, outbound ports, revision checks and shared RDF mapping. |
 | `src/domain/` | Exact class identity, asserted relationships, aggregate boundaries and invariants. |
 | `src/infrastructure/filesystem/` | Read exact bytes, hash before decoding UTF-8, and save under a revision lock. |
 | `src/infrastructure/hermit/` | Bounded Java subprocess adapter. The flat `runner/` directory holds its Maven manifest and Java entry point. |

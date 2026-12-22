@@ -17,13 +17,20 @@ For a question about the current model, answer from that snapshot and stop. For 
 
 For design discovery, identify where a term has a distinct meaning, who owns it, and which state must change together in a transaction. Name the bounded context, the aggregate and its existing root class. Express each invariant as a testable business rule. Confirm the boundary with the user. Subclass edges alone establish no ownership. Recorded invariants guide implementation and are outside the OWL check.
 
-## Apply one agreed decision
+## Preview one decision
 
-Use `apply_ontology_change` only when the user has authorized an edit. Send the exact `expectedRevision`, a nonblank business `reason`, and one typed `change`.
+Call `preview_ontology_change` with the exact `expectedRevision`, a nonblank business `reason`, and one typed `change`. This checks the candidate in memory. The canvas continues to show the saved model.
 
 - For `addSubclass`, provide a new absolute `iri` and an existing `parentIri`. Reuse the project's namespace.
+- For `removeSubclassOf`, use the child as `iri` and its asserted parent as `parentIri`. Verify the pair in `projection.subclassEdges`. When a class has two disjoint parents, ask which classification reflects the business rule. A passing preview alone cannot decide which parent to keep.
 - For `defineAggregate`, provide `context`, `name`, an existing `rootIri`, and a nonempty array of distinct `invariants`. An aggregate name and root each identify a single aggregate within their context.
 
-Use MCP for all edits. Leave unsupported proposals as explicit open decisions. On a conflict or lost response, reread and compare with the intended change before trying again. On a failed check, explain the findings and revisit the business rule. Preserve existing constraints.
+Explain the proposed assertion changes, reason and validation result. If `canApply` is false or the check failed to finish, stop and explain the findings or failure. Leave unsupported proposals as explicit open decisions.
+
+## Apply the reviewed change
+
+Wait for the developer to approve the preview. Send the same proposal to `apply_ontology_change` with `expectedCandidateRevision` set to the preview's `candidateRevision`. Keep `expectedRevision` at the original saved revision. If the proposal changes, preview it again.
+
+Use MCP for all edits. On a conflict, preview mismatch or lost response, reread and compare with the intended change before trying again. Preserve existing constraints.
 
 After a save, reread and verify the accepted change and returned revision. If another edit intervened, validate the latest revision before describing it. Summarize the project, revision, accepted decisions, reasons and unresolved questions. Report implementation status only from evidence the developer supplies. Leave Git commits to the developer.
