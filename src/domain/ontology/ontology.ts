@@ -22,28 +22,45 @@ export interface SubclassRemoval extends ClassDecision {
   readonly parentIri: ConceptIri;
 }
 
+type RelationshipChange =
+  | { readonly kind: "addSubclassOf"; readonly iri: ConceptIri; readonly parentIri: ConceptIri }
+  | { readonly kind: "addDisjointWith" | "removeDisjointWith"; readonly iri: ConceptIri; readonly otherIri: ConceptIri };
+
+export type RelationshipDecision = RelationshipChange & { readonly reason: string };
+
 export interface OntologyState extends AssertedRelationships {
   readonly classes: readonly ConceptIri[];
   readonly aggregates?: readonly Aggregate[] | undefined;
   readonly classDecisions?: readonly ClassDecision[] | undefined;
   readonly subclassRemovals?: readonly SubclassRemoval[] | undefined;
+  readonly relationshipDecisions?: readonly RelationshipDecision[] | undefined;
 }
 
 export type OntologyChange =
+  | { readonly kind: "addClass"; readonly iri: ConceptIri }
   | { readonly kind: "addSubclass"; readonly iri: ConceptIri; readonly parentIri: ConceptIri }
   | { readonly kind: "removeSubclassOf"; readonly iri: ConceptIri; readonly parentIri: ConceptIri }
+  | RelationshipChange
   | ({ readonly kind: "defineAggregate" } & AggregateDefinition);
+
+function disjointKey({ iri, otherIri }: { readonly iri: ConceptIri; readonly otherIri: ConceptIri }) {
+  return JSON.stringify([iri, otherIri].sort());
+}
 
 export class Ontology {
   private readonly classes: Set<ConceptIri>;
   private readonly subclasses: Set<string>;
+  private readonly disjoint: Set<string>;
   private readonly names = new Set<string>();
   private readonly roots = new Set<string>();
 
-  private constructor({ classes, subclassEdges, aggregates, classDecisions, subclassRemovals }: OntologyState) {
+  private constructor(state: OntologyState) {
+    const { classes, subclassEdges, disjointPairs, aggregates } = state;
+    const { classDecisions = [], subclassRemovals = [], relationshipDecisions = [] } = state;
     this.classes = new Set(classes);
     this.subclasses = new Set(subclassEdges.map(({ child, parent }) => JSON.stringify([child, parent])));
-    for (const decision of [...(classDecisions ?? []), ...(subclassRemovals ?? [])]) {
+    this.disjoint = new Set(disjointPairs.map(([iri, otherIri]) => disjointKey({ iri, otherIri })));
+    for (const decision of [...classDecisions, ...subclassRemovals, ...relationshipDecisions]) {
       if (!this.classes.has(decision.iri)) throw new LatticeError({ code: "INVALID_DESIGN" });
     }
     for (const aggregate of aggregates ?? []) this.registerAggregate(aggregate);
@@ -66,20 +83,49 @@ export class Ontology {
     this.roots.add(root);
   }
 
+  private registerClass({ iri, parentIri }: { readonly iri: ConceptIri; readonly parentIri?: ConceptIri }) {
+    if (this.classes.has(iri)) throw new LatticeError({ code: "IRI_IN_USE" });
+    if (parentIri !== undefined) {
+      if (!this.classes.has(parentIri)) throw new LatticeError({ code: "UNKNOWN_CLASS" });
+      this.subclasses.add(JSON.stringify([iri, parentIri]));
+    }
+    this.classes.add(iri);
+  }
+
+  private requireDistinctClasses({ iri, target }: { readonly iri: ConceptIri; readonly target: ConceptIri }) {
+    if (!this.classes.has(iri) || !this.classes.has(target)) throw new LatticeError({ code: "UNKNOWN_CLASS" });
+    if (iri === target) throw new LatticeError({ code: "SAME_CLASS" });
+  }
+
   apply({ change, reason }: { readonly change: OntologyChange; readonly reason: string }) {
     if (!reason.trim()) throw new LatticeError({ code: "INVALID_USE_CASE_INPUT" });
-    if (change.kind === "defineAggregate") {
-      this.registerAggregate(change);
-      return;
+    switch (change.kind) {
+      case "defineAggregate":
+        return this.registerAggregate(change);
+      case "addClass":
+      case "addSubclass":
+        return this.registerClass(change);
+      case "addSubclassOf": {
+        this.requireDistinctClasses({ iri: change.iri, target: change.parentIri });
+        const edge = JSON.stringify([change.iri, change.parentIri]);
+        if (this.subclasses.has(edge)) throw new LatticeError({ code: "SUBCLASS_ALREADY_ASSERTED" });
+        this.subclasses.add(edge);
+        return;
+      }
+      case "removeSubclassOf":
+        if (!this.subclasses.delete(JSON.stringify([change.iri, change.parentIri]))) {
+          throw new LatticeError({ code: "SUBCLASS_NOT_ASSERTED" });
+        }
+        return;
+      case "addDisjointWith": {
+        this.requireDistinctClasses({ iri: change.iri, target: change.otherIri });
+        const pair = disjointKey(change);
+        if (this.disjoint.has(pair)) throw new LatticeError({ code: "DISJOINT_ALREADY_ASSERTED" });
+        this.disjoint.add(pair);
+        return;
+      }
+      case "removeDisjointWith":
+        if (!this.disjoint.delete(disjointKey(change))) throw new LatticeError({ code: "DISJOINT_NOT_ASSERTED" });
     }
-    const edge = JSON.stringify([change.iri, change.parentIri]);
-    if (change.kind === "removeSubclassOf") {
-      if (!this.subclasses.delete(edge)) throw new LatticeError({ code: "SUBCLASS_NOT_ASSERTED" });
-      return;
-    }
-    if (this.classes.has(change.iri)) throw new LatticeError({ code: "IRI_IN_USE" });
-    if (!this.classes.has(change.parentIri)) throw new LatticeError({ code: "UNKNOWN_CLASS" });
-    this.classes.add(change.iri);
-    this.subclasses.add(edge);
   }
 }

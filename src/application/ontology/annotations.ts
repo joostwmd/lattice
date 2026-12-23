@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LatticeError } from "../../domain/errors.js";
-import type { Aggregate, ClassDecision, OntologyChange, SubclassRemoval } from "../../domain/ontology/ontology.js";
+import type { Aggregate, ClassDecision, OntologyChange, RelationshipDecision, SubclassRemoval } from "../../domain/ontology/ontology.js";
 import type { Assertion, RdfStatement } from "../ports/turtle-parser.js";
 
 export const rdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -9,7 +9,16 @@ export const owl = "http://www.w3.org/2002/07/owl#";
 const reasonProperty = "urn:lattice:changeReason";
 const aggregateProperty = "urn:lattice:aggregate";
 const removalProperty = "urn:lattice:removedSubclassOf";
-const annotationProperties = { addSubclass: reasonProperty, defineAggregate: aggregateProperty, removeSubclassOf: removalProperty };
+const relationshipProperty = "urn:lattice:relationshipDecision";
+const annotationProperties = {
+  addClass: reasonProperty,
+  addSubclass: reasonProperty,
+  addSubclassOf: relationshipProperty,
+  removeSubclassOf: removalProperty,
+  addDisjointWith: relationshipProperty,
+  removeDisjointWith: relationshipProperty,
+  defineAggregate: aggregateProperty,
+};
 const properties = new Set(Object.values(annotationProperties));
 const annotationType = owl + "AnnotationProperty";
 
@@ -23,8 +32,17 @@ export const aggregateFields = {
 const definition = z.strictObject({ ...aggregateFields, reason: reasonSchema });
 export const aggregateSchema = definition.extend({ rootIri: z.string() });
 export const decisionSchema = z.strictObject({ iri: z.string(), reason: reasonSchema });
-const removal = z.strictObject({ parentIri: z.string().regex(/^[A-Za-z][A-Za-z0-9+.-]*:/), reason: reasonSchema });
+const reference = z.string().regex(/^[A-Za-z][A-Za-z0-9+.-]*:/);
+const removal = z.strictObject({ parentIri: reference, reason: reasonSchema });
 export const removalSchema = removal.extend({ iri: z.string() });
+const subclass = removal.extend({ kind: z.literal("addSubclassOf") });
+const disjoint = z.strictObject({
+  kind: z.enum(["addDisjointWith", "removeDisjointWith"]), otherIri: reference, reason: reasonSchema,
+});
+const relationship = z.discriminatedUnion("kind", [subclass, disjoint]);
+export const relationshipDecisionSchema = z.discriminatedUnion("kind", [
+  subclass.extend({ iri: z.string() }), disjoint.extend({ iri: z.string() }),
+]);
 
 export function isDeclaration({ subject, predicate, object }: RdfStatement) {
   return subject.kind === "iri" && properties.has(subject.value)
@@ -35,6 +53,7 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
   const aggregates: Aggregate[] = [];
   const classDecisions: ClassDecision[] = [];
   const subclassRemovals: SubclassRemoval[] = [];
+  const relationshipDecisions: RelationshipDecision[] = [];
   for (const { subject, predicate, object } of statements) {
     if (!properties.has(predicate)) continue;
     if (subject.kind !== "iri" || object.kind !== "literal" || object.datatype !== "http://www.w3.org/2001/XMLSchema#string") {
@@ -45,6 +64,8 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
         classDecisions.push({ iri: subject.value, reason: reasonSchema.parse(object.value) });
       } else if (predicate === removalProperty) {
         subclassRemovals.push({ iri: subject.value, ...removal.parse(JSON.parse(object.value)) });
+      } else if (predicate === relationshipProperty) {
+        relationshipDecisions.push({ iri: subject.value, ...relationship.parse(JSON.parse(object.value)) });
       } else {
         const data = definition.parse(JSON.parse(object.value));
         aggregates.push({ rootIri: subject.value, ...data });
@@ -57,6 +78,7 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
     ...(aggregates.length ? { aggregates } : {}),
     ...(classDecisions.length ? { classDecisions } : {}),
     ...(subclassRemovals.length ? { subclassRemovals } : {}),
+    ...(relationshipDecisions.length ? { relationshipDecisions } : {}),
   };
 }
 
@@ -70,20 +92,31 @@ export function changeAssertions({ statements, change, reason }: {
   if (!statements.some(statement => statement.subject.value === property && isDeclaration(statement))) {
     assertions.push({ subject: property, predicate: rdfType, object: { kind: "iri", value: annotationType } });
   }
-  if (change.kind === "addSubclass") {
-    assertions.push(
-      { subject: change.iri, predicate: rdfType, object: { kind: "iri", value: owl + "Class" } },
-      { subject: change.iri, predicate: rdfs + "subClassOf", object: { kind: "iri", value: change.parentIri } },
-      { subject: change.iri, predicate: property, object: { kind: "literal", value: reason } },
-    );
-  } else if (change.kind === "removeSubclassOf") {
-    const value = JSON.stringify({ parentIri: change.parentIri, reason });
-    assertions.push({ subject: change.iri, predicate: property, object: { kind: "literal", value } });
-  } else {
+  if (change.kind === "defineAggregate") {
     const { context, name, invariants, rootIri } = change;
     const value = JSON.stringify({ context, name, invariants, reason });
     assertions.push({ subject: rootIri, predicate: property, object: { kind: "literal", value } });
+    return assertions;
   }
+  const subject = change.iri;
+  if (change.kind === "addClass" || change.kind === "addSubclass") {
+    assertions.push({ subject, predicate: rdfType, object: { kind: "iri", value: owl + "Class" } });
+  }
+  if (change.kind === "addSubclass" || change.kind === "addSubclassOf") {
+    assertions.push({ subject, predicate: rdfs + "subClassOf", object: { kind: "iri", value: change.parentIri } });
+  }
+  if (change.kind === "addDisjointWith") {
+    assertions.push({ subject, predicate: owl + "disjointWith", object: { kind: "iri", value: change.otherIri } });
+  }
+  let value = reason;
+  if (change.kind === "removeSubclassOf") {
+    value = JSON.stringify({ parentIri: change.parentIri, reason });
+  } else if (change.kind === "addSubclassOf") {
+    value = JSON.stringify({ kind: change.kind, parentIri: change.parentIri, reason });
+  } else if (change.kind === "addDisjointWith" || change.kind === "removeDisjointWith") {
+    value = JSON.stringify({ kind: change.kind, otherIri: change.otherIri, reason });
+  }
+  assertions.push({ subject, predicate: property, object: { kind: "literal", value } });
   return assertions;
 }
 
