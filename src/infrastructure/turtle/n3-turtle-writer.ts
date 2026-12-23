@@ -7,7 +7,8 @@ import { removeAssertion } from "./remove-assertion.js";
 export class N3TurtleWriter implements TurtleWriter {
   edit({ document, added, removed }: TurtleEdit): EditResult {
     try {
-      const source = removed ? removeAssertion({ document, removed }) : document;
+      let source = document;
+      for (const assertion of removed) source = removeAssertion({ document: source, removed: assertion });
       const { literal, namedNode, quad } = DataFactory;
       const triples = added.map(({ subject, predicate, object }) => quad(
         namedNode(subject), namedNode(predicate),
@@ -15,11 +16,11 @@ export class N3TurtleWriter implements TurtleWriter {
       ));
       // Absolute N-Triples are valid Turtle regardless of local prefix and base directives.
       const suffix = new Writer({ format: "N-Triples" }).quadsToString(triples);
-      const candidate = suffix ? source + "\n" + suffix : source;
+      const candidate = source && suffix ? source + "\n" + suffix : source + suffix;
       const revision = createHash("sha256").update(candidate, "utf8").digest("hex");
       return { ok: true, value: { document: candidate, revision } };
     } catch (cause) {
-      return { ok: false, error: new LatticeError({ code: removed ? "UNSUPPORTED_EDIT" : "UNSUPPORTED_MODEL", cause }) };
+      return { ok: false, error: new LatticeError({ code: removed.length ? "UNSUPPORTED_EDIT" : "UNSUPPORTED_MODEL", cause }) };
     }
   }
 }

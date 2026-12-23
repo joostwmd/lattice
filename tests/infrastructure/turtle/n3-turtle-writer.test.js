@@ -25,7 +25,7 @@ test("remove only matching named triples, including repeated mentions, with orig
     [":E :p :P .\r\nPREFIX : <urn:other:>\r\n:E :p :P .", "PREFIX : <urn:other:>\r\n:E :p :P ."],
   ]) {
     const document = prefix + other + source;
-    const edited = writer.edit({ document, added: [], removed });
+    const edited = writer.edit({ document, added: [], removed: [removed] });
     expect(edited.ok).toBe(true);
     expect(edited.value.document).toBe(prefix + other + expected);
     expect(edited.value.revision).toBe(createHash("sha256").update(edited.value.document).digest("hex"));
@@ -34,10 +34,10 @@ test("remove only matching named triples, including repeated mentions, with orig
 
 test("base resolution and comments inside the target survive the edit", () => {
   const document = "@base <https://store.example/> .\n<E> <p> <D>, # keep\n  <P> . # also keep\n";
-  const result = writer.edit({ document, added: [], removed: {
+  const result = writer.edit({ document, added: [], removed: [{
     subject: "https://store.example/E", predicate: "https://store.example/p",
     object: { kind: "iri", value: "https://store.example/P" },
-  } });
+  }] });
   expect(result.ok).toBe(true);
   expect(result.value.document).toContain("<E> <p> <D>");
   expect(result.value.document).toContain("# keep\n");
@@ -47,7 +47,7 @@ test("base resolution and comments inside the target survive the edit", () => {
 
 test("missing and unsupported source forms never yield an edited document", () => {
   for (const source of [":E :q :P .", ":E :p :P", ":E :p [ :q :P ] ."]) {
-    const result = writer.edit({ document: prefix + source, added: [], removed });
+    const result = writer.edit({ document: prefix + source, added: [], removed: [removed] });
     expect(result.ok).toBe(false);
     expect(result.error.code).toBe("UNSUPPORTED_EDIT");
   }

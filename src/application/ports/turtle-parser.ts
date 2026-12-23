@@ -43,7 +43,7 @@ export interface NamedAssertion extends Assertion {
 export interface TurtleEdit {
   readonly document: string;
   readonly added: readonly Assertion[];
-  readonly removed: NamedAssertion | null;
+  readonly removed: readonly NamedAssertion[];
 }
 
 export type EditResult = Result<OntologySnapshot, "UNSUPPORTED_MODEL" | "UNSUPPORTED_EDIT">;

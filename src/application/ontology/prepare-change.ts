@@ -94,7 +94,7 @@ export async function prepareChange({ proposal, dependencies }: {
   }
 
   const added = changeAssertions({ statements, change, reason });
-  const candidate = writer.edit({ document, added, removed });
+  const candidate = writer.edit({ document, added, removed: removed ? [removed] : [] });
   if (!candidate.ok) return candidate;
   if (expectedCandidateRevision && candidate.value.revision !== expectedCandidateRevision) {
     return { ok: false, error: new LatticeError({ code: "PREVIEW_MISMATCH" }) };
