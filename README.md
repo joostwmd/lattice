@@ -68,6 +68,20 @@ Ask the agent to add Audiobook under DigitalProduct because the store now sells 
 
 ### Model changes through MCP
 
+The same `change` object works with `preview_ontology_change` and `apply_ontology_change`. Use absolute IRIs and supply a business reason for each change.
+
+| Change kind | Fields | Effect |
+|---|---|---|
+| `addClass` | `iri` | Declare a new named class without a parent. |
+| `addSubclass` | `iri`, `parentIri` | Declare a new child under an existing parent. |
+| `addSubclassOf` | `iri`, `parentIri` | Link an existing child to an existing parent. |
+| `removeSubclassOf` | `iri`, `parentIri` | Remove the asserted child-to-parent link. |
+| `addDisjointWith` | `iri`, `otherIri` | Declare two existing classes disjoint. |
+| `removeDisjointWith` | `iri`, `otherIri` | Remove the explicit declaration in either or both directions. |
+| `defineAggregate` | `rootIri`, `context`, `name`, `invariants` | Record an aggregate rooted at an existing class. |
+
+For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
+
 1. Call `read_ontology` with `{}` and check the returned project and revision. Call `validate_ontology` with `expectedRevision` to check that exact snapshot.
 2. Call `preview_ontology_change` with the saved revision, a business reason and one change. For example, if the store has mistakenly classified Ebook under both disjoint categories, preview this repair.
 
@@ -85,7 +99,7 @@ Ask the agent to add Audiobook under DigitalProduct because the store now sells 
 
 3. Review `diff.added`, `diff.removed`, the reason and the validation `report`. The preview identifies the saved `baseRevision` and the proposed `candidateRevision`. A completed check with findings returns `canApply: false`. Preview leaves the file and canvas unchanged.
 4. After approval, call `apply_ontology_change` with the same request plus `expectedCandidateRevision` set to the preview's `candidateRevision`. Apply rebuilds and checks the candidate. A different candidate returns `PREVIEW_MISMATCH`. A changed source returns `REVISION_CONFLICT`. Reread and preview again in either case. Existing callers can omit the candidate hash, which skips the comparison to a reviewed preview.
-5. Reread the saved revision. The canvas refreshes automatically and shows the reason under the child's class details.
+5. Reread the saved revision. The canvas refreshes automatically. For the Ebook repair, the child's class details show the removal reason.
 
 To add a new subclass, preview and apply a request like this one.
 
@@ -115,7 +129,9 @@ To record a design decision, supply a fresh revision and reason with a `change` 
 
 A bounded context can have several aggregates. Each has a unique name and root within that context. The inspector groups them by context and links each root to its class. The same class may play a role in several contexts. Invariants are business rules for developers to implement. HermiT checks the OWL axioms only.
 
-Lattice appends new statements as absolute Turtle. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the subclass reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
+Lattice appends new statements as absolute Turtle. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the class creation reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
+
+Adding a link between existing classes requires distinct endpoints and rejects duplicate assertions. Disjointness is symmetric. Both directions count as one pair, and a removal preview lists each asserted direction it will remove. The `urn:lattice:relationshipDecision` annotation records the reason for `addSubclassOf`, `addDisjointWith` and `removeDisjointWith` in `relationshipDecisions`. Use `subclassEdges` and `disjointPairs` for the current relationships.
 
 `removeSubclassOf` removes all occurrences of one exact, asserted, named edge. It handles standalone triples and comma or semicolon lists, preserves comments and unrelated statements, and reparses the result to check that only the requested assertion disappeared. An absent or inferred edge returns `SUBCLASS_NOT_ASSERTED`. An unsafe edit, including one that would drop a class from the projection, returns `UNSUPPORTED_EDIT`. Other paths may still imply the same relationship. The declared annotation `urn:lattice:removedSubclassOf` records the former parent IRI and reason on the child. These appear in `subclassRemovals` separately from current relationships.
 

@@ -21,8 +21,10 @@ For design discovery, identify where a term has a distinct meaning, who owns it,
 
 Call `preview_ontology_change` with the exact `expectedRevision`, a nonblank business `reason`, and one typed `change`. This checks the candidate in memory. The canvas continues to show the saved model.
 
-- For `addSubclass`, provide a new absolute `iri` and an existing `parentIri`. Reuse the project's namespace.
+- For `addClass`, provide a new absolute `iri`. Start here for an empty ontology or a class with no parent. Reuse the project's namespace when available.
+- For `addSubclass`, provide a new absolute `iri` and an existing `parentIri`. Use `addSubclassOf` with those same fields when the child already exists.
 - For `removeSubclassOf`, use the child as `iri` and its asserted parent as `parentIri`. Verify the pair in `projection.subclassEdges`. When a class has two disjoint parents, ask which classification reflects the business rule. A passing preview alone cannot decide which parent to keep.
+- For `addDisjointWith` or `removeDisjointWith`, use two existing class IRIs as `iri` and `otherIri`. Check `projection.disjointPairs` in either order. Confirm that no individual can belong to both classes before declaring them disjoint. Removing disjointness permits overlap under this rule alone and requires a business reason.
 - For `defineAggregate`, provide `context`, `name`, an existing `rootIri`, and a nonempty array of distinct `invariants`. An aggregate name and root each identify a single aggregate within their context.
 
 Explain the proposed assertion changes, reason and validation result. If `canApply` is false or the check failed to finish, stop and explain the findings or failure. Leave unsupported proposals as explicit open decisions.
