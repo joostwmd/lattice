@@ -13,7 +13,7 @@ export function registerPreviewTool({ server, project, preview }: {
   readonly preview: RunPreview;
 }) {
   server.registerTool("preview_ontology_change", {
-    description: "Preview adding a subclass, removing an asserted subclass edge, or defining an aggregate. Return the assertion diff, candidate revision and validation report without saving or updating the canvas.",
+    description: "Preview a class, subclass, disjointness or aggregate change without saving. Use addClass for a standalone class, addSubclass for a new child, addSubclassOf or removeSubclassOf for existing classes, and addDisjointWith or removeDisjointWith for an unordered pair. Returns the assertion diff, candidate revision and validation report.",
     inputSchema: previewOntologyChangeQuerySchema,
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, query => toolResult({

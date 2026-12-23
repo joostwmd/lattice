@@ -9,8 +9,12 @@ export const proposalSchema = z.strictObject({
   expectedRevision: revisionSchema,
   reason: reasonSchema,
   change: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("addClass"), iri }),
     z.strictObject({ kind: z.literal("addSubclass"), iri, parentIri: iri }),
+    z.strictObject({ kind: z.literal("addSubclassOf"), iri, parentIri: iri }),
     z.strictObject({ kind: z.literal("removeSubclassOf"), iri, parentIri: iri }),
+    z.strictObject({ kind: z.literal("addDisjointWith"), iri, otherIri: iri }),
+    z.strictObject({ kind: z.literal("removeDisjointWith"), iri, otherIri: iri }),
     z.strictObject({ kind: z.literal("defineAggregate"), rootIri: iri, ...aggregateFields }),
   ]),
 });

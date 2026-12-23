@@ -1,4 +1,4 @@
-import { LatticeError } from "../../domain/errors.js";
+import { LatticeError, type LatticeErrorCode } from "../../domain/errors.js";
 import { Ontology } from "../../domain/ontology/ontology.js";
 import type { Result } from "../execution/result.js";
 import type { LoadError, OntologyRepository, OntologySnapshot } from "../ports/ontology-repository.js";
@@ -15,8 +15,13 @@ export interface PreparationDependencies {
   readonly validator: OntologyValidator;
 }
 
+const editErrors = [
+  "IRI_IN_USE", "UNKNOWN_CLASS", "DUPLICATE_AGGREGATE", "INVALID_DESIGN", "UNSUPPORTED_EDIT", "SAME_CLASS",
+  "SUBCLASS_ALREADY_ASSERTED", "SUBCLASS_NOT_ASSERTED", "DISJOINT_ALREADY_ASSERTED", "DISJOINT_NOT_ASSERTED",
+] as const satisfies readonly LatticeErrorCode[];
+
 export type PreparationFailure = LoadError | ParseError | ValidatorError | "REVISION_CONFLICT" | "PREVIEW_MISMATCH"
-  | "IRI_IN_USE" | "UNKNOWN_CLASS" | "DUPLICATE_AGGREGATE" | "INVALID_DESIGN" | "SUBCLASS_NOT_ASSERTED" | "UNSUPPORTED_EDIT";
+  | typeof editErrors[number];
 
 export interface AssertionDiff {
   readonly added: readonly Assertion[];
@@ -42,19 +47,31 @@ function checkNewIri({ iri, statements }: { readonly iri: string; readonly state
   }
 }
 
-function checkRemainingClasses({ statements, removed }: {
+function assertionsToRemove({ statements, change }: {
   readonly statements: readonly RdfStatement[];
-  readonly removed: NamedAssertion;
-}) {
+  readonly change: ChangeProposal["change"];
+}): NamedAssertion[] {
+  if (change.kind !== "removeSubclassOf" && change.kind !== "removeDisjointWith") return [];
+  const symmetric = change.kind === "removeDisjointWith";
+  const property = symmetric ? owl + "disjointWith" : rdfs + "subClassOf";
+  const target = symmetric ? change.otherIri : change.parentIri;
+  // One disjoint pair can be written in either or both directions. Each
+  // distinct triple appears once in the diff, even when repeated in Turtle.
+  const removed = new Map<string, NamedAssertion>();
+  const remaining = statements.filter(({ subject, predicate, object }) => {
+    if (subject.kind !== "iri" || object.kind !== "iri" || predicate !== property) return true;
+    const forward = subject.value === change.iri && object.value === target;
+    const reverse = symmetric && subject.value === target && object.value === change.iri;
+    if (!forward && !reverse) return true;
+    removed.set(subject.value, { subject: subject.value, predicate, object });
+    return false;
+  });
   // Either endpoint may have been introduced solely by this assertion.
-  const remaining = statements.filter(({ subject, predicate, object }) => !(
-    subject.kind === "iri" && subject.value === removed.subject && predicate === removed.predicate
-    && object.kind === "iri" && object.value === removed.object.value
-  ));
   const { classes } = projectOntology({ statements: remaining }).projection;
-  if (!classes.includes(removed.subject) || !classes.includes(removed.object.value)) {
+  if (!removed.size || !classes.includes(change.iri) || !classes.includes(target)) {
     throw new LatticeError({ code: "UNSUPPORTED_EDIT" });
   }
+  return [...removed.values()];
 }
 
 export async function prepareChange({ proposal, dependencies }: {
@@ -74,27 +91,22 @@ export async function prepareChange({ proposal, dependencies }: {
   if (statements.some(statement => statement.predicate === owl + "imports")) {
     return { ok: false, error: new LatticeError({ code: "IMPORTS_DISABLED" }) };
   }
-  const removed: NamedAssertion | null = change.kind === "removeSubclassOf"
-    ? { subject: change.iri, predicate: rdfs + "subClassOf", object: { kind: "iri", value: change.parentIri } }
-    : null;
+  let removed: NamedAssertion[];
   try {
     const { projection } = projectOntology({ statements });
     const ontology = Ontology.reconstitute(projection);
-    if (change.kind === "addSubclass") checkNewIri({ iri: change.iri, statements });
+    if (change.kind === "addClass" || change.kind === "addSubclass") checkNewIri({ iri: change.iri, statements });
     ontology.apply({ change, reason });
-    if (removed) checkRemainingClasses({ statements, removed });
+    removed = assertionsToRemove({ statements, change });
   } catch (error) {
     if (!(error instanceof LatticeError)) throw error;
-    const { code } = error;
-    if (code === "IRI_IN_USE" || code === "UNKNOWN_CLASS" || code === "DUPLICATE_AGGREGATE"
-      || code === "INVALID_DESIGN" || code === "SUBCLASS_NOT_ASSERTED" || code === "UNSUPPORTED_EDIT") {
-      return { ok: false, error: new LatticeError({ code, cause: error }) };
-    }
-    throw error;
+    const code = editErrors.find(candidate => candidate === error.code);
+    if (!code) throw error;
+    return { ok: false, error: new LatticeError({ code, cause: error }) };
   }
 
   const added = changeAssertions({ statements, change, reason });
-  const candidate = writer.edit({ document, added, removed: removed ? [removed] : [] });
+  const candidate = writer.edit({ document, added, removed });
   if (!candidate.ok) return candidate;
   if (expectedCandidateRevision && candidate.value.revision !== expectedCandidateRevision) {
     return { ok: false, error: new LatticeError({ code: "PREVIEW_MISMATCH" }) };
@@ -102,6 +114,6 @@ export async function prepareChange({ proposal, dependencies }: {
   const checked = await validator.check({ document: candidate.value.document });
   if (!checked.ok) return checked;
   const report = checked.value;
-  const diff = { added, removed: removed ? [removed] : [] };
+  const diff = { added, removed };
   return { ok: true, value: { ...candidate.value, diff, report, canApply: report.classSatisfiability === "passed" } };
 }
