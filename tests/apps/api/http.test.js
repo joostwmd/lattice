@@ -217,6 +217,132 @@ const impossible = {
   findings: [{ code: "UNSATISFIABLE_CLASS", iri: repair.iri }],
 };
 
+const product = ns + "Product";
+const digital = ns + "DigitalProduct";
+const physical = ns + "PhysicalProduct";
+const ebook = ns + "Ebook";
+const pair = { kind: "addDisjointWith", iri: digital, otherIri: physical };
+
+test("MCP builds the store from empty Turtle, previews each edit and can remove a reversed disjoint pair", async () => {
+  const project = fixture();
+  writeFileSync(project.file, "");
+  const documents = [];
+  const validator = { async check({ document }) { documents.push(document); return { ok: true, value: passed }; } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const read = async () => (await client.callTool({ name: "read_ontology", arguments: {} })).structuredContent;
+  const applyReviewed = async ({ change }) => {
+    const original = readFileSync(project.file);
+    const expectedRevision = (await read()).revision;
+    const proposal = { change, reason, expectedRevision };
+    const preview = await client.callTool({ name: "preview_ontology_change", arguments: proposal });
+    expect(preview.isError).toBe(false);
+    expect(preview.structuredContent).toMatchObject({ change, reason, baseRevision: expectedRevision, canApply: true });
+    expect(readFileSync(project.file)).toEqual(original);
+    const { candidateRevision, diff } = preview.structuredContent;
+    const applied = await client.callTool({ name: "apply_ontology_change", arguments: {
+      ...proposal, expectedCandidateRevision: candidateRevision,
+    } });
+    expect(applied.isError).toBe(false);
+    expect(applied.structuredContent.revision).toBe(candidateRevision);
+    const bytes = readFileSync(project.file);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(candidateRevision);
+    expect(documents.slice(-2)).toEqual([bytes.toString(), bytes.toString()]);
+    return diff;
+  };
+
+  for (const iri of [product, digital, physical, ebook]) {
+    const diff = await applyReviewed({ change: { kind: "addClass", iri } });
+    expect(diff.added).toContainEqual({ subject: iri, predicate: "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+      object: { kind: "iri", value: "http://www.w3.org/2002/07/owl#Class" } });
+  }
+  for (const [iri, parentIri] of [[digital, product], [physical, product], [ebook, digital]]) {
+    await applyReviewed({ change: { kind: "addSubclassOf", iri, parentIri } });
+  }
+  const asserted = { subject: digital, predicate: "http://www.w3.org/2002/07/owl#disjointWith", object: { kind: "iri", value: physical } };
+  const added = await applyReviewed({ change: pair });
+  expect(added.added).toContainEqual(asserted);
+  const model = await read();
+  expect(model.coverageWarnings).toEqual([]);
+  expect(model.projection.classes).toEqual([digital, ebook, physical, product]);
+  expect(model.projection.subclassEdges).toEqual([
+    { child: digital, parent: product }, { child: ebook, parent: digital }, { child: physical, parent: product },
+  ]);
+  expect(model.projection.disjointPairs).toEqual([[digital, physical]]);
+  expect(model.projection.classDecisions).toEqual([product, digital, physical, ebook].map(iri => ({ iri, reason })));
+  expect(model.projection.relationshipDecisions).toContainEqual({ kind: "addSubclassOf", iri: ebook, parentIri: digital, reason });
+  expect(model.projection.relationshipDecisions).toContainEqual({ ...pair, reason });
+  expect((await (await fetch(url + "/api/model")).json()).projection).toEqual(model.projection);
+
+  const change = { kind: "removeDisjointWith", iri: physical, otherIri: digital };
+  const removed = await applyReviewed({ change });
+  expect(removed.removed).toEqual([asserted]);
+  const after = await read();
+  expect(after.projection.disjointPairs).toEqual([]);
+  expect(after.projection.subclassEdges).toEqual(model.projection.subclassEdges);
+  expect(after.projection.relationshipDecisions.at(-1)).toEqual({ ...change, reason });
+  expect(after.coverageWarnings).toEqual([]);
+  expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
+});
+
+test("disjoint removal clears every explicit orientation and preserves other assertions, comments and bytes", async () => {
+  const project = fixture();
+  const other = ':Ebook rdfs:label "Keep me" . # keep this too\r\n';
+  const original = "\uFEFF" + store.toString().replaceAll("\n", "\r\n") + other
+    + ":PhysicalProduct owl:disjointWith :DigitalProduct, :DigitalProduct . # reverse\r\n";
+  writeFileSync(project.file, original);
+  const validator = { async check() { return { ok: true, value: passed }; } };
+  const client = await connect(await listen({ ...project, validator }));
+  const proposal = {
+    expectedRevision: createHash("sha256").update(original).digest("hex"),
+    change: { ...pair, kind: "removeDisjointWith" }, reason,
+  };
+  const preview = await client.callTool({ name: "preview_ontology_change", arguments: proposal });
+  expect(preview.structuredContent.diff.removed.map(item => item.subject).sort()).toEqual([digital, physical]);
+  expect(readFileSync(project.file, "utf8")).toBe(original);
+  const result = await client.callTool({ name: "apply_ontology_change", arguments: proposal });
+  expect(result.isError).toBe(false);
+  const document = readFileSync(project.file, "utf8");
+  expect(document.startsWith("\uFEFF@prefix")).toBe(true);
+  expect(document).toContain(other + "# reverse\r\n");
+  const { projection } = (await client.callTool({ name: "read_ontology" })).structuredContent;
+  expect(projection.disjointPairs).toEqual([]);
+  expect(projection.subclassEdges).toHaveLength(3);
+});
+
+test("invalid classes and relationships fail before validation and preserve the original file", async () => {
+  const project = fixture();
+  let calls = 0;
+  const validator = { async check() { calls++; return { ok: true, value: passed }; } };
+  const client = await connect(await listen({ ...project, validator }));
+  const expectedRevision = createHash("sha256").update(store).digest("hex");
+  for (const [change, code] of [
+    [{ kind: "addClass", iri: product }, "IRI_IN_USE"],
+    [{ kind: "addClass", iri: "urn:lattice:reserved" }, "IRI_IN_USE"],
+    [{ kind: "addSubclassOf", iri: ebook, parentIri: digital }, "SUBCLASS_ALREADY_ASSERTED"],
+    [{ kind: "addSubclassOf", iri: ebook, parentIri: ebook }, "SAME_CLASS"],
+    [{ kind: "addSubclassOf", iri: ns + "Missing", parentIri: product }, "UNKNOWN_CLASS"],
+    [{ kind: "addSubclassOf", iri: ebook, parentIri: ns + "Missing" }, "UNKNOWN_CLASS"],
+    [{ ...pair, iri: physical, otherIri: digital }, "DISJOINT_ALREADY_ASSERTED"],
+    [{ ...pair, otherIri: digital }, "SAME_CLASS"],
+    [{ ...pair, otherIri: ns + "Missing" }, "UNKNOWN_CLASS"],
+    [{ kind: "removeDisjointWith", iri: ebook, otherIri: physical }, "DISJOINT_NOT_ASSERTED"],
+  ]) {
+    for (const name of ["preview_ontology_change", "apply_ontology_change"]) {
+      const result = await client.callTool({ name, arguments: { expectedRevision, change, reason } });
+      expect(result.structuredContent.error.code).toBe(code);
+    }
+  }
+  for (const change of [
+    { kind: "addClass", iri: "relative" }, { kind: "addClass", iri: ns + "A", parentIri: product },
+    { kind: "addSubclassOf", iri: digital }, { ...pair, otherIri: "bad" }, { kind: "removeDisjointWith", iri: physical },
+  ]) {
+    expect((await client.callTool({ name: "preview_ontology_change", arguments: { expectedRevision, change, reason } })).isError).toBe(true);
+  }
+  expect(calls).toBe(0);
+  expect(readFileSync(project.file)).toEqual(store);
+});
+
 test("preview keeps the Ebook warning visible until MCP saves the same validated repair", async () => {
   const project = fixture();
   const original = store + ":Ebook rdfs:subClassOf :PhysicalProduct .\n";
