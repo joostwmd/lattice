@@ -343,6 +343,75 @@ test("invalid classes and relationships fail before validation and preserve the 
   expect(readFileSync(project.file)).toEqual(store);
 });
 
+test("object properties keep their IRI and reason through preview, HermiT input, MCP reads and the canvas", async () => {
+  const project = fixture();
+  const original = store + ':Customer a owl:Class .\n:Order a owl:Class .\n# keep this comment\n';
+  writeFileSync(project.file, original);
+  const documents = [];
+  const validator = { async check({ document }) { documents.push(document); return { ok: true, value: passed }; } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const model = async () => (await (await fetch(url + "/api/model")).json());
+  const before = await model();
+  const property = { iri: ns + "places", domainIri: ns + "Customer", rangeIri: ns + "Order" };
+  const change = { kind: "defineObjectProperty", ...property };
+  const proposal = { change, reason, expectedRevision: before.revision };
+  const preview = await client.callTool({ name: "preview_ontology_change", arguments: proposal });
+  expect(preview.isError).toBe(false);
+  const { diff, candidateRevision, canApply } = preview.structuredContent;
+  expect(canApply).toBe(true);
+  expect(diff.removed).toEqual([]);
+  expect(diff.added.filter(item => item.subject === property.iri).map(item => item.predicate)).toEqual([
+    "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "http://www.w3.org/2000/01/rdf-schema#domain",
+    "http://www.w3.org/2000/01/rdf-schema#range", "urn:lattice:propertyReason",
+  ]);
+  expect(readFileSync(project.file, "utf8")).toBe(original);
+  expect(await model()).toEqual(before);
+  const saved = await client.callTool({ name: "apply_ontology_change", arguments: {
+    ...proposal, expectedCandidateRevision: candidateRevision,
+  } });
+  expect(saved.structuredContent).toMatchObject({ change, reason, revision: candidateRevision, report: passed });
+  const bytes = readFileSync(project.file, "utf8");
+  expect(bytes.startsWith(original)).toBe(true);
+  expect(documents).toEqual([bytes, bytes]);
+  expect(createHash("sha256").update(bytes).digest("hex")).toBe(candidateRevision);
+  const after = await model();
+  expect(after.projection.classes).toEqual(before.projection.classes);
+  expect(after.projection.objectProperties).toEqual([property]);
+  expect(after.projection.propertyDecisions).toEqual([{ iri: property.iri, reason }]);
+  expect(after.projection.classDecisions).toBeUndefined();
+  expect(after.coverageWarnings).toEqual([]);
+  expect(after.latestValidation).toMatchObject({ revision: candidateRevision, report: passed });
+  expect((await client.callTool({ name: "read_ontology" })).structuredContent.projection).toEqual(after.projection);
+  const again = await client.callTool({ name: "apply_ontology_change", arguments: { ...proposal, expectedRevision: candidateRevision } });
+  expect(again.structuredContent.error.code).toBe("IRI_IN_USE");
+  expect(readFileSync(project.file, "utf8")).toBe(bytes);
+});
+
+test("object property edits reject collisions, invalid input and unknown endpoints before validation", async () => {
+  const project = fixture();
+  const source = store + ':Ebook :existing "text" .\n';
+  writeFileSync(project.file, source);
+  let calls = 0;
+  const validator = { async check() { calls++; return { ok: true, value: passed }; } };
+  const client = await connect(await listen({ ...project, validator }));
+  const expectedRevision = createHash("sha256").update(source).digest("hex");
+  const change = { kind: "defineObjectProperty", iri: ns + "references", domainIri: ebook, rangeIri: product };
+  for (const [fields, code] of [
+    [{ iri: product }, "IRI_IN_USE"], [{ iri: ns + "existing" }, "IRI_IN_USE"], [{ iri: "urn:lattice:x" }, "IRI_IN_USE"],
+    [{ domainIri: ns + "Missing" }, "UNKNOWN_CLASS"], [{ rangeIri: ns + "Missing" }, "UNKNOWN_CLASS"],
+    [{ iri: "relative" }], [{ rangeIri: null }], [{ domainIri: "Customer" }], [{ extra: true }],
+  ]) {
+    const result = await client.callTool({ name: "preview_ontology_change", arguments: {
+      expectedRevision, change: { ...change, ...fields }, reason,
+    } });
+    expect(result.isError).toBe(true);
+    if (code) expect(result.structuredContent.error.code).toBe(code);
+  }
+  expect(calls).toBe(0);
+  expect(readFileSync(project.file, "utf8")).toBe(source);
+});
+
 test("preview keeps the Ebook warning visible until MCP saves the same validated repair", async () => {
   const project = fixture();
   const original = store + ":Ebook rdfs:subClassOf :PhysicalProduct .\n";

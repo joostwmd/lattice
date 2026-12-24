@@ -10,6 +10,7 @@ export const proposalSchema = z.strictObject({
   reason: reasonSchema,
   change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("addClass"), iri }),
+    z.strictObject({ kind: z.literal("defineObjectProperty"), iri, domainIri: iri, rangeIri: iri }),
     z.strictObject({ kind: z.literal("addSubclass"), iri, parentIri: iri }),
     z.strictObject({ kind: z.literal("addSubclassOf"), iri, parentIri: iri }),
     z.strictObject({ kind: z.literal("removeSubclassOf"), iri, parentIri: iri }),

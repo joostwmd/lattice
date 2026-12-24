@@ -96,7 +96,9 @@ export async function prepareChange({ proposal, dependencies }: {
   try {
     const { projection } = projectOntology({ statements });
     const ontology = Ontology.reconstitute(projection);
-    if (change.kind === "addClass" || change.kind === "addSubclass") checkNewIri({ iri: change.iri, statements });
+    if (change.kind === "addClass" || change.kind === "addSubclass" || change.kind === "defineObjectProperty") {
+      checkNewIri({ iri: change.iri, statements });
+    }
     ontology.apply({ change, reason });
     removed = assertionsToRemove({ statements, change });
   } catch (error) {
