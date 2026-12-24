@@ -1,17 +1,19 @@
 import { z } from "zod";
 import { LatticeError } from "../../domain/errors.js";
+import type { PropertyDecision } from "../../domain/ontology/object-property.js";
 import type { Aggregate, ClassDecision, OntologyChange, RelationshipDecision, SubclassRemoval } from "../../domain/ontology/ontology.js";
 import type { Assertion, RdfStatement } from "../ports/turtle-parser.js";
+import { objectPropertyAssertions } from "./object-property-mapper.js";
+import { owl, rdfType, rdfs } from "./rdf-vocabulary.js";
 
-export const rdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-export const rdfs = "http://www.w3.org/2000/01/rdf-schema#";
-export const owl = "http://www.w3.org/2002/07/owl#";
 const reasonProperty = "urn:lattice:changeReason";
+const propertyReason = "urn:lattice:propertyReason";
 const aggregateProperty = "urn:lattice:aggregate";
 const removalProperty = "urn:lattice:removedSubclassOf";
 const relationshipProperty = "urn:lattice:relationshipDecision";
 const annotationProperties = {
   addClass: reasonProperty,
+  defineObjectProperty: propertyReason,
   addSubclass: reasonProperty,
   addSubclassOf: relationshipProperty,
   removeSubclassOf: removalProperty,
@@ -52,6 +54,7 @@ export function isDeclaration({ subject, predicate, object }: RdfStatement) {
 export function readAnnotations({ statements }: { readonly statements: readonly RdfStatement[] }) {
   const aggregates: Aggregate[] = [];
   const classDecisions: ClassDecision[] = [];
+  const propertyDecisions: PropertyDecision[] = [];
   const subclassRemovals: SubclassRemoval[] = [];
   const relationshipDecisions: RelationshipDecision[] = [];
   for (const { subject, predicate, object } of statements) {
@@ -60,8 +63,9 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
       throw new LatticeError({ code: "INVALID_DESIGN" });
     }
     try {
-      if (predicate === reasonProperty) {
-        classDecisions.push({ iri: subject.value, reason: reasonSchema.parse(object.value) });
+      if (predicate === reasonProperty || predicate === propertyReason) {
+        const decisions = predicate === reasonProperty ? classDecisions : propertyDecisions;
+        decisions.push({ iri: subject.value, reason: reasonSchema.parse(object.value) });
       } else if (predicate === removalProperty) {
         subclassRemovals.push({ iri: subject.value, ...removal.parse(JSON.parse(object.value)) });
       } else if (predicate === relationshipProperty) {
@@ -77,6 +81,7 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
   return {
     ...(aggregates.length ? { aggregates } : {}),
     ...(classDecisions.length ? { classDecisions } : {}),
+    ...(propertyDecisions.length ? { propertyDecisions } : {}),
     ...(subclassRemovals.length ? { subclassRemovals } : {}),
     ...(relationshipDecisions.length ? { relationshipDecisions } : {}),
   };
@@ -99,6 +104,9 @@ export function changeAssertions({ statements, change, reason }: {
     return assertions;
   }
   const subject = change.iri;
+  if (change.kind === "defineObjectProperty") {
+    assertions.push(...objectPropertyAssertions(change));
+  }
   if (change.kind === "addClass" || change.kind === "addSubclass") {
     assertions.push({ subject, predicate: rdfType, object: { kind: "iri", value: owl + "Class" } });
   }

@@ -4,7 +4,8 @@ import type { Result } from "../execution/result.js";
 import type { LoadError, OntologyRepository, OntologySnapshot } from "../ports/ontology-repository.js";
 import { maxValidationBytes, type OntologyValidator, type ValidationReport, type ValidatorError } from "../ports/ontology-validator.js";
 import type { Assertion, NamedAssertion, ParseError, RdfStatement, TurtleParser, TurtleWriter } from "../ports/turtle-parser.js";
-import { changeAssertions, owl, rdfs } from "./annotations.js";
+import { changeAssertions } from "./annotations.js";
+import { owl, rdfs } from "./rdf-vocabulary.js";
 import type { ChangeProposal } from "./change-proposal.js";
 import { projectOntology } from "./project-ontology.js";
 

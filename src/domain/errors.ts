@@ -17,7 +17,7 @@ const messages = {
   UNSUPPORTED_EDIT: "This assertion cannot be removed while preserving the named classes and unrelated Turtle statements.",
   MODEL_LOCKED: "Another writer holds the model lock. Reread after it finishes.",
   SAVE_FAILED: "The ontology could not be saved. Check directory permissions and reread the model.",
-  IRI_IN_USE: "The proposed IRI is already in use. Choose a new class IRI.",
+  IRI_IN_USE: "The proposed IRI is already in use or reserved. Choose a new IRI.",
   UNKNOWN_CLASS: "The referenced class is missing. Read the model and use an existing class IRI.",
   DUPLICATE_AGGREGATE: "This bounded context already has an aggregate with that name or root.",
   INVALID_DESIGN: "Check the Lattice annotations, aggregate roots and invariants in ontology.ttl.",

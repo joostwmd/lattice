@@ -1,5 +1,7 @@
 import type { RdfStatement } from "../ports/turtle-parser.js";
-import { isDesignAnnotation, owl, rdfType, rdfs, readAnnotations } from "./annotations.js";
+import { isDesignAnnotation, readAnnotations } from "./annotations.js";
+import { readObjectProperties } from "./object-property-mapper.js";
+import { owl, rdfType, rdfs } from "./rdf-vocabulary.js";
 
 type RelationIndex = Map<string, Set<string>>;
 
@@ -25,7 +27,7 @@ export function projectOntology({ statements }: { readonly statements: readonly 
   const classes = new Set<string>();
   const subclasses: RelationIndex = new Map();
   const disjoint: RelationIndex = new Map();
-  const omittedPredicates = new Set<string>();
+  const remaining: RdfStatement[] = [];
 
   for (const statement of statements) {
     if (isDesignAnnotation(statement)) continue;
@@ -50,18 +52,26 @@ export function projectOntology({ statements }: { readonly statements: readonly 
         continue;
       }
     }
-    omittedPredicates.add(predicate);
+    remaining.push(statement);
   }
 
+  const { objectProperties, warnings, consumed } = readObjectProperties({ statements: remaining, classes });
+  for (const { domainIri, rangeIri } of objectProperties) {
+    classes.add(domainIri);
+    classes.add(rangeIri);
+  }
+  const omittedPredicates = new Set(remaining.filter(statement => !consumed.has(statement)).map(item => item.predicate));
+  const predicateWarnings = [...omittedPredicates].sort().map(predicate =>
+    `Some statements with predicate <${predicate}> are outside the supported projection.`
+  );
   return {
     projection: {
       ...readAnnotations({ statements }),
+      ...(objectProperties.length ? { objectProperties } : {}),
       classes: [...classes].sort(),
       subclassEdges: orderedPairs({ index: subclasses }).map(([child, parent]) => ({ child, parent })),
       disjointPairs: orderedPairs({ index: disjoint }),
     },
-    coverageWarnings: [...omittedPredicates].sort().map(predicate =>
-      `Some statements with predicate <${predicate}> are outside the named-class projection.`
-    ),
+    coverageWarnings: [...warnings, ...predicateWarnings],
   };
 }
