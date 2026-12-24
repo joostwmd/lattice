@@ -78,6 +78,7 @@ The same `change` object works with `preview_ontology_change` and `apply_ontolog
 | `removeSubclassOf` | `iri`, `parentIri` | Remove the asserted child-to-parent link. |
 | `addDisjointWith` | `iri`, `otherIri` | Declare two existing classes disjoint. |
 | `removeDisjointWith` | `iri`, `otherIri` | Remove the explicit declaration in either or both directions. |
+| `defineObjectProperty` | `iri`, `domainIri`, `rangeIri` | Declare a named property with an existing class at each end. |
 | `defineAggregate` | `rootIri`, `context`, `name`, `invariants` | Record an aggregate rooted at an existing class. |
 
 For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
@@ -115,6 +116,31 @@ To add a new subclass, preview and apply a request like this one.
 }
 ```
 
+### Object properties
+
+Once Customer and Order exist, preview the relationship a customer uses to place an order. Use a fresh absolute property IRI. Several properties can share endpoints, and both endpoints can be the same class.
+
+```json
+{
+  "expectedRevision": "<current SHA-256>",
+  "reason": "A customer places an order at checkout.",
+  "change": {
+    "kind": "defineObjectProperty",
+    "iri": "https://example.com/store#places",
+    "domainIri": "https://example.com/store#Customer",
+    "rangeIri": "https://example.com/store#Order"
+  }
+}
+```
+
+The change adds an `owl:ObjectProperty`, its `rdfs:domain` and `rdfs:range`, and the reason as a `urn:lattice:propertyReason` annotation. Given `:alice :places :order1`, HermiT can infer that Alice is a Customer and order1 is an Order. A conflicting disjoint type can make the ontology inconsistent. The declaration alone allows a customer with zero orders.
+
+The read projection exposes `objectProperties` and `propertyDecisions` when present. Select a blue arrow or its label to inspect the property IRI, reason, domain and range. The arrow shows the declared domain and range. It makes no claim that any individual orders exist. Class details list incoming and outgoing properties.
+
+The canvas supports explicitly declared object properties with one named domain and one named range. External definitions with missing, multiple or anonymous endpoints stay in Turtle and produce coverage warnings. Multiple domains or ranges have intersection semantics, so drawing independent arrows for them could be misleading.
+
+### Aggregate decisions
+
 To record a design decision, supply a fresh revision and reason with a `change` like the following.
 
 ```json
@@ -131,7 +157,9 @@ A bounded context can have several aggregates. Each has a unique name and root w
 
 Lattice appends new statements as absolute Turtle. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the class creation reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
 
-Adding a link between existing classes requires distinct endpoints and rejects duplicate assertions. Disjointness is symmetric. Both directions count as one pair, and a removal preview lists each asserted direction it will remove. The `urn:lattice:relationshipDecision` annotation records the reason for `addSubclassOf`, `addDisjointWith` and `removeDisjointWith` in `relationshipDecisions`. Use `subclassEdges` and `disjointPairs` for the current relationships.
+### Editing existing class relationships
+
+Adding a subclass or disjointness link between existing classes requires distinct endpoints and rejects duplicate assertions. Disjointness is symmetric. Both directions count as one pair, and a removal preview lists each asserted direction it will remove. The `urn:lattice:relationshipDecision` annotation records the reason for `addSubclassOf`, `addDisjointWith` and `removeDisjointWith` in `relationshipDecisions`. Use `subclassEdges` and `disjointPairs` for the current relationships.
 
 `removeSubclassOf` removes all occurrences of one exact, asserted, named edge. It handles standalone triples and comma or semicolon lists, preserves comments and unrelated statements, and reparses the result to check that only the requested assertion disappeared. An absent or inferred edge returns `SUBCLASS_NOT_ASSERTED`. An unsafe edit, including one that would drop a class from the projection, returns `UNSUPPORTED_EDIT`. Other paths may still imply the same relationship. The declared annotation `urn:lattice:removedSubclassOf` records the former parent IRI and reason on the child. These appear in `subclassRemovals` separately from current relationships.
 
@@ -176,7 +204,7 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
 | `src/application/` | Read, validate, preview and apply use cases, outbound ports, revision checks and shared RDF mapping. |
-| `src/domain/` | Exact class identity, asserted relationships, aggregate boundaries and invariants. |
+| `src/domain/` | Class and object property identity, asserted relationships, aggregate boundaries and invariants. |
 | `src/infrastructure/filesystem/` | Read exact bytes, hash before decoding UTF-8, and save under a revision lock. |
 | `src/infrastructure/hermit/` | Bounded Java subprocess adapter. The flat `runner/` directory holds its Maven manifest and Java entry point. |
 | `src/infrastructure/turtle/` | Parse Turtle and serialize new assertions through N3. |
@@ -198,4 +226,4 @@ const result = await new ReadOntology({
 
 The [UseCase base class](src/application/execution/use-case.ts) validates the input before calling the operation's handler. A schema mismatch returns a failed `Result` with code `INVALID_USE_CASE_INPUT`. Expected repository and syntax failures also travel in `Result.error`. Each [LatticeError](src/domain/errors.ts) serializes to a stable code and public message. An unexpected exception rejects the read with `READ_ONTOLOGY_FAILED` and retains its cause for diagnostics.
 
-The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes and named endpoints of explicit subclass and disjointness statements. It reports omitted predicates in coverage warnings. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
+The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes, explicit subclass and disjointness relationships, and named object properties with a single named domain and range. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
