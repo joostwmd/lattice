@@ -1,0 +1,123 @@
+import { Graph as LayoutGraph, layout, type GraphLabel, type NodeLabel, type EdgeLabel } from "@dagrejs/dagre";
+import { MarkerType, type Edge, type Node } from "@xyflow/react";
+import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
+import { iriLabel } from "./iri-label";
+
+const nodeWidth = 188;
+const nodeHeight = 66;
+const subclassColor = "#527a70";
+const disjointColor = "#a26336";
+const propertyColor = "#346ba1";
+
+export type ClassNode = Node<{ readonly iri: string; readonly impossible?: boolean; readonly endpoint?: boolean }, "concept">;
+export type PropertyLabel = Node<{ readonly iri: string; readonly description: string }, "propertyLabel">;
+export type PropertyEdge = Edge<{ readonly iri: string; readonly path: string }, "property">;
+
+function propertyPath({ start, label, loop, reversed }: {
+  readonly start: NodeLabel;
+  readonly label: EdgeLabel;
+  readonly loop: boolean;
+  readonly reversed: boolean;
+}) {
+  if (loop) {
+    // Leave room for the label on the right, with separate exit and entry points.
+    const x = start.x! + nodeWidth / 2;
+    const y = start.y!;
+    const bend = label.x!;
+    return `M ${x} ${y - 17} C ${bend} ${y - 17} ${bend} ${y - 36} ${bend} ${y} S ${bend} ${y + 17} ${x} ${y + 17}`;
+  }
+  const points = reversed ? label.points!.toReversed() : label.points!;
+  return "M " + points.map(({ x, y }) => `${x} ${y}`).join(" L ");
+}
+
+export function graphElements({ projection }: { readonly projection: OntologyProjection }) {
+  const graph = new LayoutGraph<GraphLabel, NodeLabel, EdgeLabel>({ multigraph: true });
+  const properties = projection.objectProperties ?? [];
+  graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : 100, ranksep: properties.length ? 60 : 87, edgesep: 25 });
+  graph.setDefaultEdgeLabel(() => ({}));
+  const ids = new Map<string, string>();
+  projection.classes.forEach(iri => {
+    const id = encodeURIComponent(iri);
+    ids.set(iri, id);
+    graph.setNode(id, { width: nodeWidth, height: nodeHeight });
+  });
+  for (const { child, parent } of projection.subclassEdges) {
+    graph.setEdge(ids.get(parent)!, ids.get(child)!);
+  }
+  // Keep the subclass hierarchy near the top when a property points into it.
+  // Only the layout direction can change. Arrows always run from domain to range.
+  const parents = new Set(projection.subclassEdges.map(edge => edge.parent));
+  const routes = properties.map(({ iri, domainIri, rangeIri }) => {
+    const source = ids.get(domainIri)!;
+    const target = ids.get(rangeIri)!;
+    const reversed = graph.hasEdge(target, source) || (parents.has(rangeIri) && !parents.has(domainIri));
+    const v = reversed ? target : source;
+    const w = reversed ? source : target;
+    const name = encodeURIComponent(iri);
+    const width = Math.min(196, Math.max(72, 24 + iriLabel({ iri }).length * 8));
+    graph.setEdge(v, w, { width, height: 28, labelpos: "c" }, name);
+    return { iri, domainIri, rangeIri, source, target, reversed, v, w, name };
+  });
+  layout(graph);
+
+  const nodes: (ClassNode | PropertyLabel)[] = projection.classes.map(iri => {
+    const id = ids.get(iri)!;
+    const { x, y } = graph.node(id);
+    return {
+      id, type: "concept", data: { iri },
+      width: nodeWidth, height: nodeHeight,
+      // These nodes have fixed dimensions. Keep React Flow's handle measurements
+      // when selection or validation replaces a controlled node.
+      measured: { width: nodeWidth, height: nodeHeight },
+      position: { x: x! - nodeWidth / 2, y: y! - nodeHeight / 2 },
+    };
+  });
+
+  const edges: Edge[] = [];
+  for (const { child, parent } of projection.subclassEdges) {
+    const source = ids.get(child)!;
+    const target = ids.get(parent)!;
+    const upwards = graph.node(source).y! >= graph.node(target).y!;
+    edges.push({
+      id: `sub|${source}|${target}`, source, target,
+      type: "smoothstep",
+      sourceHandle: child === parent ? "from-right" : upwards ? "from-top" : "from-bottom",
+      targetHandle: upwards ? "to-bottom" : "to-top",
+      markerEnd: { type: MarkerType.ArrowClosed, color: subclassColor, width: 14, height: 14 },
+      style: { stroke: subclassColor, strokeWidth: 1.8 },
+      ariaLabel: `${child} is a subclass of ${parent}`,
+    });
+  }
+  for (const [left, right] of projection.disjointPairs) {
+    const source = ids.get(left)!;
+    const target = ids.get(right)!;
+    const toRight = graph.node(target).x! >= graph.node(source).x!;
+    edges.push({
+      id: `dis|${source}|${target}`, source, target,
+      sourceHandle: toRight ? "from-right" : "from-left",
+      targetHandle: left === right ? "to-top" : toRight ? "to-left" : "to-right",
+      type: "smoothstep",
+      style: { stroke: disjointColor, strokeWidth: 1.7, strokeDasharray: "5 5" },
+      ariaLabel: `${left} is disjoint with ${right}`,
+    });
+  }
+  for (const { iri, domainIri, rangeIri, source, target, reversed, v, w, name } of routes) {
+    const label = graph.edge(v, w, name);
+    const path = propertyPath({ start: graph.node(source), label, loop: source === target, reversed });
+    const description = `${iriLabel({ iri })} from ${iriLabel({ iri: domainIri })} to ${iriLabel({ iri: rangeIri })}`;
+    // A positioned label participates in fitView, including for self-loops.
+    nodes.push({
+      id: `label|${name}`, type: "propertyLabel", data: { iri, description },
+      width: label.width!, height: label.height!,
+      position: { x: label.x! - label.width! / 2, y: label.y! - label.height! / 2 },
+    });
+    edges.push({
+      id: `property|${name}`, type: "property", source, target,
+      sourceHandle: "from-bottom", targetHandle: "to-top",
+      data: { iri, path }, ariaLabel: description,
+      markerEnd: { type: MarkerType.ArrowClosed, color: propertyColor, width: 12, height: 12 },
+      style: { stroke: propertyColor, strokeWidth: 2, strokeLinejoin: "round" },
+    } satisfies PropertyEdge);
+  }
+  return { nodes, edges };
+}

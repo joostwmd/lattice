@@ -1,22 +1,18 @@
 import { Fragment, useMemo } from "react";
-import { Graph as LayoutGraph, layout, type GraphLabel, type NodeLabel, type EdgeLabel } from "@dagrejs/dagre";
 import {
-  Background, BackgroundVariant, Handle, MarkerType, Position,
-  ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps,
+  Background, BackgroundVariant, BaseEdge, Handle, Position,
+  ReactFlow, useReactFlow, useViewport, type EdgeProps, type NodeProps,
 } from "@xyflow/react";
 import { Box, Maximize, Minus, Plus, TriangleAlert } from "lucide-react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
 import { Button } from "../components/ui/button";
 import { iriLabel } from "./iri-label";
-
-const nodeWidth = 188;
-const nodeHeight = 66;
-type ClassNode = Node<{ readonly iri: string; readonly impossible?: boolean }, "concept">;
+import { graphElements, type ClassNode, type PropertyLabel, type PropertyEdge } from "./graph-layout";
 
 function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
   return (
     <>
-      <button className={data.impossible ? "concept impossible" : "concept"} type="button" aria-pressed={selected} title={data.iri}>
+      <button className={data.impossible ? "concept impossible" : data.endpoint ? "concept endpoint" : "concept"} type="button" aria-pressed={selected} title={data.iri}>
         <span className="concept-glyph">{data.impossible ? <TriangleAlert size={21} /> : <Box size={21} strokeWidth={1.6} />}</span>
         <span className="concept-copy">
           <strong>{iriLabel({ iri: data.iri })}</strong>
@@ -33,66 +29,22 @@ function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
   );
 }
 
-const nodeTypes = { concept: ConceptNode };
-const fitOptions = { padding: 0.18, maxZoom: 1.15 };
-const subclassColor = "#527a70";
-const disjointColor = "#a26336";
-
-function graphElements({ projection }: { readonly projection: OntologyProjection }) {
-  const graph = new LayoutGraph<GraphLabel, NodeLabel, EdgeLabel>();
-  graph.setGraph({ rankdir: "TB", nodesep: 100, ranksep: 87 });
-  graph.setDefaultEdgeLabel(() => ({}));
-  const ids = new Map<string, string>();
-  projection.classes.forEach(iri => {
-    const id = encodeURIComponent(iri);
-    ids.set(iri, id);
-    graph.setNode(id, { width: nodeWidth, height: nodeHeight });
-  });
-  for (const { child, parent } of projection.subclassEdges) {
-    graph.setEdge(ids.get(parent)!, ids.get(child)!);
-  }
-  layout(graph);
-
-  const nodes: ClassNode[] = projection.classes.map(iri => {
-    const id = ids.get(iri)!;
-    const { x, y } = graph.node(id);
-    return {
-      id, type: "concept", data: { iri },
-      width: nodeWidth, height: nodeHeight,
-      position: { x: x! - nodeWidth / 2, y: y! - nodeHeight / 2 },
-    };
-  });
-
-  const edges: Edge[] = [];
-  for (const { child, parent } of projection.subclassEdges) {
-    const source = ids.get(child)!;
-    const target = ids.get(parent)!;
-    const upwards = graph.node(source).y! >= graph.node(target).y!;
-    edges.push({
-      id: `sub|${source}|${target}`, source, target,
-      type: "smoothstep",
-      sourceHandle: child === parent ? "from-right" : upwards ? "from-top" : "from-bottom",
-      targetHandle: upwards ? "to-bottom" : "to-top",
-      markerEnd: { type: MarkerType.ArrowClosed, color: subclassColor, width: 14, height: 14 },
-      style: { stroke: subclassColor, strokeWidth: 1.8 },
-      ariaLabel: `${child} is a subclass of ${parent}`,
-    });
-  }
-  for (const [left, right] of projection.disjointPairs) {
-    const source = ids.get(left)!;
-    const target = ids.get(right)!;
-    const toRight = graph.node(target).x! >= graph.node(source).x!;
-    edges.push({
-      id: `dis|${source}|${target}`, source, target,
-      sourceHandle: toRight ? "from-right" : "from-left",
-      targetHandle: left === right ? "to-top" : toRight ? "to-left" : "to-right",
-      type: "smoothstep",
-      style: { stroke: disjointColor, strokeWidth: 1.7, strokeDasharray: "5 5" },
-      ariaLabel: `${left} is disjoint with ${right}`,
-    });
-  }
-  return { nodes, edges };
+function PropertyLabelNode({ data, selected }: NodeProps<PropertyLabel>) {
+  return (
+    <button className="property-label" type="button" aria-label={data.description} title={data.iri} aria-pressed={selected}>
+      {iriLabel({ iri: data.iri })}
+    </button>
+  );
 }
+
+function PropertyArrow({ id, data, markerEnd, style, selected }: EdgeProps<PropertyEdge>) {
+  if (!data) return null;
+  return <BaseEdge id={id} path={data.path} markerEnd={markerEnd ?? ""} style={selected ? { ...style, strokeWidth: 3 } : style} />;
+}
+
+const nodeTypes = { concept: ConceptNode, propertyLabel: PropertyLabelNode };
+const edgeTypes = { property: PropertyArrow };
+const fitOptions = { padding: 0.18, maxZoom: 1.15 };
 
 function GraphControls() {
   const flow = useReactFlow();
@@ -115,18 +67,28 @@ export function OntologyGraph({ projection, impossibleIris, selection, select }:
   readonly select: (args: { readonly iri: string | null }) => void;
 }) {
   const graph = useMemo(() => graphElements({ projection }), [projection]);
-  const nodes = useMemo(
-    () => graph.nodes.map(node => ({ ...node, data: { ...node.data, impossible: impossibleIris.has(node.data.iri) }, selected: node.data.iri === selection })),
-    [graph, selection, impossibleIris],
-  );
+  const property = projection.objectProperties?.find(p => p.iri === selection);
+  const nodes = useMemo(() => graph.nodes.map(node => {
+    const selected = node.data.iri === selection;
+    if (node.type === "propertyLabel") return { ...node, selected };
+    const iri = node.data.iri;
+    const endpoint = iri === property?.domainIri || iri === property?.rangeIri;
+    return { ...node, selected, data: { iri, impossible: impossibleIris.has(iri), endpoint } };
+  }), [graph, selection, property, impossibleIris]);
+  const edges = useMemo(() => graph.edges.map(edge =>
+    edge.type === "property" ? { ...edge, selected: edge.data?.iri === selection } : edge
+  ), [graph, selection]);
   return (
-    <ReactFlow<ClassNode>
-      nodes={nodes} edges={graph.edges} nodeTypes={nodeTypes}
+    <ReactFlow<ClassNode | PropertyLabel>
+      nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       fitView fitViewOptions={fitOptions} minZoom={0.05} maxZoom={3}
       nodesDraggable={false} nodesConnectable={false} nodesFocusable={false}
       edgesReconnectable={false} edgesFocusable={false} elementsSelectable={false}
       deleteKeyCode={null} panOnDrag zoomOnScroll preventScrolling
       onNodeClick={(_, node) => select({ iri: node.data.iri })}
+      onEdgeClick={(_, edge) => {
+        if (edge.type === "property" && typeof edge.data?.iri === "string") select({ iri: edge.data.iri });
+      }}
       onPaneClick={() => select({ iri: null })}
       aria-label="Ontology graph" attributionPosition="bottom-right"
     >
