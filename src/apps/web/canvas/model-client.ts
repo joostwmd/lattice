@@ -17,6 +17,8 @@ const modelSchema = z.object({
     classes: z.array(z.string()),
     subclassEdges: z.array(z.object({ child: z.string(), parent: z.string() })),
     disjointPairs: z.array(z.tuple([z.string(), z.string()])),
+    objectProperties: z.array(z.object({ iri: z.string(), domainIri: z.string(), rangeIri: z.string() })).optional(),
+    propertyDecisions: z.array(decisionSchema).optional(),
     aggregates: z.array(aggregateSchema).optional(),
     classDecisions: z.array(decisionSchema).optional(),
     subclassRemovals: z.array(removalSchema).optional(),

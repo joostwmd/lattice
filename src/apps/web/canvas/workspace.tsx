@@ -13,15 +13,18 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
   const impossibleIris = useMemo(() => new Set(
     check?.state === "completed" && check.report.classSatisfiability === "failed" ? check.report.unsatisfiableClasses : [],
   ), [check]);
-  const selection = chosen !== null && projection.classes.includes(chosen) ? chosen : null;
+  const properties = projection.objectProperties ?? [];
+  const selection = chosen !== null && (projection.classes.includes(chosen) || properties.some(p => p.iri === chosen)) ? chosen : null;
   const classCount = projection.classes.length;
-  const edgeCount = projection.subclassEdges.length + projection.disjointPairs.length;
+  const edgeCount = projection.subclassEdges.length + projection.disjointPairs.length + properties.length;
 
   function chooseFromInspector({ iri }: { readonly iri: string | null }) {
     setChosen(iri);
     if (iri !== null) {
-      const node = flow.getNodes().find(node => node.data.iri === iri);
-      if (node) void flow.fitView({ nodes: [node], maxZoom: 1.15, padding: 0.3 });
+      const property = properties.find(p => p.iri === iri);
+      const nodes = flow.getNodes().filter(({ data }) =>
+        data.iri === iri || data.iri === property?.domainIri || data.iri === property?.rangeIri);
+      if (nodes.length) void flow.fitView({ nodes, maxZoom: 1.15, padding: 0.3 });
     }
   }
 
@@ -44,6 +47,7 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
         <div className="legend" aria-label="Graph legend">
           <span><ArrowRight className="subclass-line" size={23} />Subclass of</span>
           <span><i className="disjoint-line" />Disjoint with</span>
+          {properties.length > 0 && <span><ArrowRight className="property-line" size={23} />Object property</span>}
         </div>
       </section>
       <Inspector model={model} selection={selection} choose={chooseFromInspector} />

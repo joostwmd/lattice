@@ -1,4 +1,5 @@
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
+import type { ObjectProperty } from "../../../domain/ontology/object-property.js";
 import { ValidationPanel } from "./validation-panel";
 import { DomainDesign } from "./domain-design";
 import { useState } from "react";
@@ -17,6 +18,55 @@ function ClassList({ classes, choose }: { readonly classes: readonly string[]; r
         </button></li>
       ))}
     </ul>
+  );
+}
+
+function PropertyList({ title, properties, choose }: {
+  readonly title: string;
+  readonly properties: readonly ObjectProperty[];
+  readonly choose: Choose;
+}) {
+  if (!properties.length) return null;
+  return (
+    <section className="inspector-section">
+      <h3>{title}<span className="count">{properties.length}</span></h3>
+      <ul className="class-list property-list">
+        {properties.map(({ iri, domainIri, rangeIri }) => (
+          <li key={iri}><button type="button" onClick={() => choose({ iri })} title={iri}>
+            <ArrowRight size={16} />
+            <span>{iriLabel({ iri })}<small>{iriLabel({ iri: domainIri })} → {iriLabel({ iri: rangeIri })}</small></span>
+            <ChevronRight size={14} />
+          </button></li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function PropertyDetails({ model, property, choose }: {
+  readonly model: Model; readonly property: ObjectProperty; readonly choose: Choose;
+}) {
+  const { iri, domainIri, rangeIri } = property;
+  const reasons = model.projection.propertyDecisions?.filter(item => item.iri === iri).map(item => item.reason);
+  return (
+    <>
+      <section className="inspector-section selected-section">
+        <Button size="sm" variant="ghost" className="return-button" onClick={() => choose({ iri: null })}><ArrowLeft />Model overview</Button>
+        <div className="selected-name"><span className="concept-glyph property-glyph"><ArrowRight size={20} /></span><h3>{iriLabel({ iri })}</h3></div>
+        <div className="iri-label"><Braces size={14} />Object property IRI</div>
+        <code className="iri-value">{iri}</code>
+        {[...new Set(reasons)].map(reason =>
+          <p key={reason} className="decision-reason"><strong>Why this property exists</strong>{reason}</p>)}
+      </section>
+      <section className="inspector-section">
+        <h3>Domain</h3>
+        <ClassList classes={[domainIri]} choose={choose} />
+      </section>
+      <section className="inspector-section">
+        <h3>Range</h3>
+        <ClassList classes={[rangeIri]} choose={choose} />
+      </section>
+    </>
   );
 }
 
@@ -47,12 +97,13 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
         <ClassList classes={visible} choose={choose} />
         {visible.length === 0 && <p className="muted">{query ? "No matching classes." : "No named classes."}</p>}
       </section>
+      <PropertyList title="Object properties" properties={model.projection.objectProperties ?? []} choose={choose} />
     </>
   );
 }
 
 function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly iri: string; readonly choose: Choose }) {
-  const { subclassEdges, disjointPairs } = model.projection;
+  const { subclassEdges, disjointPairs, objectProperties = [] } = model.projection;
   const parents = subclassEdges.filter(edge => edge.child === iri).map(edge => edge.parent);
   const children = subclassEdges.filter(edge => edge.parent === iri).map(edge => edge.child);
   const disjoint = disjointPairs.filter(pair => pair.includes(iri)).map(([left, right]) => left === iri ? right : left);
@@ -76,6 +127,8 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
           </p>)}
       </section>
       <DomainDesign model={model} selection={iri} choose={choose} />
+      <PropertyList title="Outgoing properties" properties={objectProperties.filter(p => p.domainIri === iri)} choose={choose} />
+      <PropertyList title="Incoming properties" properties={objectProperties.filter(p => p.rangeIri === iri)} choose={choose} />
       {relations.map(({ title, values, icon: Icon }) => (
         <section className="inspector-section relation-section" key={title}>
           <h3><Icon size={16} />{title}<span className="count">{values.length}</span></h3>
@@ -89,14 +142,16 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
 export function Inspector({ model, selection, choose }: {
   readonly model: Model; readonly selection: string | null; readonly choose: Choose;
 }) {
+  const property = model.projection.objectProperties?.find(p => p.iri === selection);
+  const title = selection === null ? "Model inspector" : property ? "Property inspector" : "Class inspector";
   return (
     <aside className="inspector" aria-label="Inspector">
-      <header className="inspector-header"><ListTree size={18} /><h2>{selection === null ? "Model inspector" : "Class inspector"}</h2></header>
+      <header className="inspector-header"><ListTree size={18} /><h2>{title}</h2></header>
       <div className="inspector-body" key={selection}>
         <ValidationPanel model={model} selection={selection} choose={choose} />
-        {selection === null
-          ? <ModelOverview model={model} choose={choose} />
-          : <ClassDetails model={model} iri={selection} choose={choose} />}
+        {selection === null && <ModelOverview model={model} choose={choose} />}
+        {property && <PropertyDetails model={model} property={property} choose={choose} />}
+        {selection !== null && !property && <ClassDetails model={model} iri={selection} choose={choose} />}
       </div>
     </aside>
   );
