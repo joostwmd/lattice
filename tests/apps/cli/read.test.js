@@ -59,6 +59,29 @@ test("reads the store through either configuration and hashes the original bytes
   expect(readdirSync(root)).toEqual([".lattice"]);
 });
 
+test("reads external object properties alongside unsupported definitions without rewriting Turtle", () => {
+  const { root, model, file } = createProject();
+  const bytes = Buffer.from(seed + `
+:references rdfs:range :Product ; rdfs:domain :Ebook ; a owl:ObjectProperty .
+:complex a owl:ObjectProperty ; rdfs:domain :Ebook, :DigitalProduct ; rdfs:range :Product .
+:price a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range <http://www.w3.org/2001/XMLSchema#decimal> .
+`);
+  writeFileSync(file, bytes);
+  const result = invoke({ args: ["read", "--project-root", root] });
+  expect(result.status).toBe(0);
+  const view = JSON.parse(result.stdout);
+  const ns = "https://example.com/store#";
+  expect(view.projection.objectProperties).toEqual([
+    { iri: ns + "references", domainIri: ns + "Ebook", rangeIri: ns + "Product" },
+  ]);
+  expect(view.projection.classes).toHaveLength(4);
+  expect(view.projection.propertyDecisions).toBeUndefined();
+  expect(view.coverageWarnings.join(" ")).toContain(ns + "complex");
+  expect(view.revision).toBe(createHash("sha256").update(bytes).digest("hex"));
+  expect(readFileSync(file)).toEqual(bytes);
+  expect(readdirSync(model)).toEqual(["ontology.ttl"]);
+});
+
 test.each([
   ["MODEL_MISSING", undefined],
   ["INVALID_UTF8", Buffer.from([0xff])],

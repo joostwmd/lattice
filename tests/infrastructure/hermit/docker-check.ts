@@ -16,6 +16,14 @@ const order = seed + `
 :Order a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :hasCustomer ; owl:someValuesFrom :Customer ] .
 :order1 a owl:NamedIndividual, :Order .
 `;
+const purchases = seed + `
+:Customer a owl:Class .
+:Order a owl:Class .
+:Parcel a owl:Class ; owl:disjointWith :Customer, :Order .
+:places a owl:ObjectProperty ; rdfs:domain :Customer ; rdfs:range :Order .
+:alice a owl:NamedIndividual .
+:order1 a owl:NamedIndividual .
+`;
 const cardinality = '[ a owl:Restriction ; owl:onProperty :hasCustomer ; owl:maxCardinality "0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ]';
 const root = mkdtempSync(join(tmpdir(), "lattice-validation-"));
 const file = join(root, "ontology.ttl");
@@ -47,6 +55,11 @@ try {
   assert.equal(inconsistent.unsatisfiableClasses, undefined);
   assert.equal(validate({ document: asserted.replace("owl:disjointWith :PhysicalProduct", "rdfs:subClassOf :Product") }).consistency, "passed");
   assert.equal(validate({ document: order }).consistency, "passed");
+  assert.equal(validate({ document: purchases + ":alice :places :order1 ." }).consistency, "passed");
+  for (const individual of [":alice", ":order1"]) {
+    const document = purchases + `:alice :places :order1 . ${individual} a :Parcel .`;
+    assert.equal(validate({ document, exit: 1 }).consistency, "failed");
+  }
   assert.equal(validate({ document: order + `:order1 a ${cardinality} .`, exit: 1 }).consistency, "failed");
   const invalid = validate({ document: order + `:hasCustomer a owl:TransitiveProperty . :Order rdfs:subClassOf ${cardinality} .`, exit: 1 });
   assert.equal(invalid.profile, "failed");
@@ -59,7 +72,7 @@ try {
   assert.equal(validate({ document: seed + ":rule a <http://www.w3.org/2003/11/swrl#Imp> .", exit: 1 }).code, "UNSUPPORTED_MODEL");
   assert.equal(validate({ document: seed, args: ["--expected-revision", "0".repeat(64)], exit: 1 }).code, "REVISION_CONFLICT");
   assert.equal(validate({ document: "#".repeat(1024 * 1024 + 1), exit: 1 }).code, "MODEL_TOO_LARGE");
-  console.log("Real image passed the store, OWL profile, open-world, input failure, revision and byte-preservation checks.");
+  console.log("Real image passed the store, object property domain and range, OWL profile, open-world, input failure, revision and byte-preservation checks.");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
