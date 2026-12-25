@@ -35,6 +35,17 @@ const catalog = seed + `
     :createdAt "2026-12-25T10:00:00Z"^^xsd:dateTime .
 `;
 const cardinality = '[ a owl:Restriction ; owl:onProperty :hasCustomer ; owl:maxCardinality "0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ]';
+const ns = "https://example.com/store#";
+const rules = purchases + `
+:placedBy a owl:ObjectProperty ; owl:inverseOf :places ; rdfs:domain :Order ; rdfs:range :Customer .
+:alice :places :order1 .
+:Buyer a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :places ; owl:someValuesFrom :Order ] .
+:Shopper a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :places ; owl:someValuesFrom :Order ] .
+:Order rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :placedBy ;
+  owl:qualifiedCardinality "1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ; owl:onClass :Customer ] .
+:User a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:unionOf ( :Buyer :Customer ) ] .
+:Consumer a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( :Buyer :Customer ) ] .
+`;
 const root = mkdtempSync(join(tmpdir(), "lattice-validation-"));
 const file = join(root, "ontology.ttl");
 
@@ -56,13 +67,37 @@ try {
   const clean = validate({ document: "\uFEFF" + seed.replaceAll("\n", "\r\n") });
   assert.equal(clean.classSatisfiability, "passed");
   assert.deepEqual(clean.unsatisfiableClasses, []);
+  assert.deepEqual(clean.inferences, {
+    subclassEdges: [{ child: ns + "Ebook", parent: ns + "Product" }],
+    equivalentPairs: [], disjointPairs: [[ns + "Ebook", ns + "PhysicalProduct"]],
+    individualTypes: [], objectAssertions: [], truncated: false,
+  });
+  const inferred = validate({ document: rules }).inferences;
+  assert.ok(inferred.equivalentPairs.some(([a, b]: string[]) => a === ns + "Buyer" && b === ns + "Shopper"));
+  assert.ok(inferred.individualTypes.some((item: { individual: string; classIri: string }) =>
+    item.individual === ns + "alice" && item.classIri === ns + "Buyer"));
+  assert.deepEqual(inferred.objectAssertions, [
+    { subject: ns + "order1", propertyIri: ns + "placedBy", object: ns + "alice" },
+  ]);
+  const dataLimit = catalog + `
+:Product rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :price ;
+  owl:maxCardinality "1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ] .
+:book42 :price 19.99, 29.99 .
+`;
+  assert.equal(validate({ document: dataLimit, exit: 1 }).consistency, "failed");
+  const chain = Array.from({ length: 40 }, (_, i) => `:T${i} a owl:Class ; rdfs:subClassOf :T${i + 1} .`).join("\n");
+  const limited = validate({ document: seed + chain + "\n:T40 a owl:Class ." }).inferences;
+  assert.equal(limited.truncated, true);
+  assert.ok(limited.subclassEdges.length <= 512);
   const impossible = validate({ document: overlap, exit: 1 });
   assert.equal(impossible.consistency, "passed");
   assert.deepEqual(impossible.unsatisfiableClasses, ["https://example.com/store#Ebook"]);
+  assert.deepEqual(impossible.inferences.subclassEdges, []);
   const inconsistent = validate({ document: asserted, exit: 1 });
   assert.equal(inconsistent.consistency, "failed");
   assert.equal(inconsistent.classSatisfiability, "not-run");
   assert.equal(inconsistent.unsatisfiableClasses, undefined);
+  assert.equal(inconsistent.inferences, undefined);
   assert.equal(validate({ document: asserted.replace("owl:disjointWith :PhysicalProduct", "rdfs:subClassOf :Product") }).consistency, "passed");
   assert.equal(validate({ document: order }).consistency, "passed");
   assert.equal(validate({ document: purchases + ":alice :places :order1 ." }).consistency, "passed");
@@ -79,6 +114,7 @@ try {
   assert.equal(validate({ document: order + `:order1 a ${cardinality} .`, exit: 1 }).consistency, "failed");
   const invalid = validate({ document: order + `:hasCustomer a owl:TransitiveProperty . :Order rdfs:subClassOf ${cardinality} .`, exit: 1 });
   assert.equal(invalid.profile, "failed");
+  assert.equal(invalid.inferences, undefined);
   assert.equal(invalid.consistency, "not-run");
   assert.equal(invalid.classSatisfiability, "not-run");
   assert.equal(validate({ document: seed + ":Broken a", exit: 1 }).code, "INVALID_TURTLE");
