@@ -23,6 +23,23 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+test("revision polling hashes original bytes including BOM and line endings, without following symlinks", async () => {
+  const { root, modelDir, file } = fixture();
+  const repo = new FileOntologyRepository({ modelDir });
+  expect(await repo.currentRevision()).toEqual({ ok: true, value: expectedRevision });
+  const bytes = Buffer.from("\uFEFF# after\r\n");
+  writeFileSync(file, bytes);
+  expect(await repo.currentRevision()).toEqual({ ok: true, value: createHash("sha256").update(bytes).digest("hex") });
+  expect(readFileSync(file)).toEqual(bytes);
+  expect(readdirSync(modelDir)).toEqual(["ontology.ttl"]);
+  rmSync(file);
+  expect((await repo.currentRevision()).error.code).toBe("MODEL_MISSING");
+  const outside = join(root, "other.ttl");
+  writeFileSync(outside, original);
+  symlinkSync(outside, file);
+  expect((await repo.currentRevision()).error.code).toBe("MODEL_READ_FAILED");
+});
+
 test("two writers racing from the same revision save exactly once and keep the original permissions", async () => {
   const { modelDir, file } = fixture();
   chmodSync(file, 0o640);

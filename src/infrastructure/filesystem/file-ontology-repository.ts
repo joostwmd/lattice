@@ -3,28 +3,40 @@ import { constants } from "node:fs";
 import { access, lstat, mkdir, open, rename, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Result } from "../../application/execution/result.js";
-import type { LoadError, OntologyStore, OntologySnapshot, Revision, SaveError } from "../../application/ports/ontology-repository.js";
+import type { LoadError, OntologyRevisionSource, OntologyStore, OntologySnapshot, Revision, SaveError } from "../../application/ports/ontology-repository.js";
 import { LatticeError } from "../../domain/errors.js";
 
 const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-async function matchesRevision({ target, expectedRevision }: { readonly target: string; readonly expectedRevision: Revision }) {
+async function fileRevision({ target }: { readonly target: string }) {
   const handle = await open(target, readFlags);
   try {
-    if (!(await handle.stat()).isFile()) return false;
+    if (!(await handle.stat()).isFile()) throw new LatticeError({ code: "MODEL_READ_FAILED" });
     const hash = createHash("sha256");
     for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
-    return hash.digest("hex") === expectedRevision;
+    return hash.digest("hex");
   } finally {
     await handle.close();
   }
 }
 
-export class FileOntologyRepository implements OntologyStore {
+export class FileOntologyRepository implements OntologyStore, OntologyRevisionSource {
   private readonly modelDir: string;
 
   constructor({ modelDir }: { readonly modelDir: string }) {
     this.modelDir = modelDir;
+  }
+
+  async currentRevision(): Promise<Result<Revision, LoadError>> {
+    try {
+      if (!(await lstat(this.modelDir)).isDirectory()) {
+        return { ok: false, error: new LatticeError({ code: "MODEL_READ_FAILED" }) };
+      }
+      return { ok: true, value: await fileRevision({ target: join(this.modelDir, "ontology.ttl") }) };
+    } catch (cause) {
+      const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+      return { ok: false, error: new LatticeError({ code: missing ? "MODEL_MISSING" : "MODEL_READ_FAILED", cause }) };
+    }
   }
 
   async saveIfCurrent({ document, expectedRevision }: {
@@ -57,7 +69,7 @@ export class FileOntologyRepository implements OntologyStore {
         await handle.close();
       }
       // Cooperating writers hold the lock. Check host-side edits just before replacement.
-      if (!await matchesRevision({ target, expectedRevision })) {
+      if (await fileRevision({ target }) !== expectedRevision) {
         return { ok: false, error: new LatticeError({ code: "REVISION_CONFLICT" }) };
       }
       await rename(temporary, target);
