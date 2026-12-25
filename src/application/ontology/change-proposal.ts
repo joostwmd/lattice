@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { supportedDatatypes } from "../../domain/ontology/property.js";
 import { aggregateFields, reasonSchema } from "./annotations.js";
 
 const iri = z.string().max(2048).regex(/^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>"{}|^\x60\\\x00-\x1f\x7f]+$/u)
@@ -11,6 +12,7 @@ export const proposalSchema = z.strictObject({
   change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("addClass"), iri }),
     z.strictObject({ kind: z.literal("defineObjectProperty"), iri, domainIri: iri, rangeIri: iri }),
+    z.strictObject({ kind: z.literal("defineDataProperty"), iri, domainIri: iri, datatypeIri: z.enum(supportedDatatypes) }),
     z.strictObject({ kind: z.literal("addSubclass"), iri, parentIri: iri }),
     z.strictObject({ kind: z.literal("addSubclassOf"), iri, parentIri: iri }),
     z.strictObject({ kind: z.literal("removeSubclassOf"), iri, parentIri: iri }),

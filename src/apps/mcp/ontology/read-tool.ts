@@ -9,7 +9,7 @@ export function registerReadTool({ server, project, dependencies }: {
   readonly dependencies: ReadOntologyArgs["dependencies"];
 }) {
   server.registerTool("read_ontology", {
-    description: "Read this project's revision, classes, subclass and disjointness assertions, object properties with domains and ranges, change reasons, bounded contexts, aggregates and invariants.",
+    description: "Read this project's revision, classes, subclass and disjointness assertions, object properties, data properties with XSD datatypes, change reasons, bounded contexts, aggregates and invariants.",
     inputSchema: readOntologyQuerySchema,
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, query => toolResult({

@@ -17,7 +17,7 @@ export interface PreparationDependencies {
 }
 
 const editErrors = [
-  "IRI_IN_USE", "UNKNOWN_CLASS", "DUPLICATE_AGGREGATE", "INVALID_DESIGN", "UNSUPPORTED_EDIT", "SAME_CLASS",
+  "IRI_IN_USE", "UNKNOWN_CLASS", "UNSUPPORTED_DATATYPE", "DUPLICATE_AGGREGATE", "INVALID_DESIGN", "UNSUPPORTED_EDIT", "SAME_CLASS",
   "SUBCLASS_ALREADY_ASSERTED", "SUBCLASS_NOT_ASSERTED", "DISJOINT_ALREADY_ASSERTED", "DISJOINT_NOT_ASSERTED",
 ] as const satisfies readonly LatticeErrorCode[];
 
@@ -96,7 +96,8 @@ export async function prepareChange({ proposal, dependencies }: {
   try {
     const { projection } = projectOntology({ statements });
     const ontology = Ontology.reconstitute(projection);
-    if (change.kind === "addClass" || change.kind === "addSubclass" || change.kind === "defineObjectProperty") {
+    if (change.kind === "addClass" || change.kind === "addSubclass"
+      || change.kind === "defineObjectProperty" || change.kind === "defineDataProperty") {
       checkNewIri({ iri: change.iri, statements });
     }
     ontology.apply({ change, reason });

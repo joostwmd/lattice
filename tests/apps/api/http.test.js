@@ -477,6 +477,56 @@ test("object properties keep their IRI and reason through preview, HermiT input,
   expect(readFileSync(project.file, "utf8")).toBe(bytes);
 });
 
+test("data property preview, save and automatic validation agree on one revision and preserve external assertions", async () => {
+  const project = fixture();
+  const original = store + ':related a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product .\n# external comment\n';
+  writeFileSync(project.file, original);
+  const documents = [];
+  const validator = { async check({ document }) { documents.push(document); return { ok: true, value: passed }; } };
+  const { url, mcpUrl } = await listen({ ...project, validator, watch: true });
+  const client = await connect({ mcpUrl });
+  const model = async () => (await (await fetch(url + "/api/model")).json());
+  const before = await waitForCheck({ url, state: "completed" });
+  const property = { iri: ns + "price", domainIri: product, datatypeIri: "http://www.w3.org/2001/XMLSchema#decimal" };
+  const change = { kind: "defineDataProperty", ...property };
+  const proposal = { change, reason, expectedRevision: before.revision };
+  const invoke = (name, args) => client.callTool({ name, arguments: args });
+  for (const fields of [
+    { domainIri: ns + "Missing" }, { iri: ns + "related" }, { iri: product },
+    { datatypeIri: product }, { datatypeIri: "xsd:decimal" }, { datatypeIri: null }, { rangeIri: product },
+  ]) {
+    const rejected = await invoke("preview_ontology_change", { ...proposal, change: { ...change, ...fields } });
+    expect(rejected.isError).toBe(true);
+  }
+  expect(documents).toEqual([original]);
+  const preview = await invoke("preview_ontology_change", proposal);
+  expect(preview.isError).toBe(false);
+  const { candidateRevision, diff } = preview.structuredContent;
+  expect(diff.added.filter(item => item.subject === property.iri).map(item => item.object.value)).toEqual([
+    "http://www.w3.org/2002/07/owl#DatatypeProperty", product, property.datatypeIri, reason,
+  ]);
+  expect(readFileSync(project.file, "utf8")).toBe(original);
+  expect((await model()).latestValidation).toEqual(before);
+  const result = await invoke("apply_ontology_change", { ...proposal, expectedCandidateRevision: candidateRevision });
+  expect(result.structuredContent).toMatchObject({ change, reason, revision: candidateRevision, report: passed });
+  const bytes = readFileSync(project.file, "utf8");
+  expect(bytes.startsWith(original)).toBe(true);
+  expect(createHash("sha256").update(bytes).digest("hex")).toBe(candidateRevision);
+  const saved = await model();
+  expect(saved.projection.dataProperties).toEqual([property]);
+  expect(saved.projection.propertyDecisions).toEqual([{ iri: property.iri, reason }]);
+  expect(saved.projection.objectProperties).toHaveLength(1);
+  expect(saved.projection.classes).toHaveLength(4);
+  expect(saved.coverageWarnings).toEqual([]);
+  expect((await invoke("read_ontology", {})).structuredContent.projection).toEqual(saved.projection);
+  await Bun.sleep(75);
+  expect((await model()).latestValidation).toEqual(saved.latestValidation);
+  expect(documents).toEqual([original, bytes, bytes]);
+  const duplicate = await invoke("apply_ontology_change", { ...proposal, expectedRevision: candidateRevision });
+  expect(duplicate.structuredContent.error.code).toBe("IRI_IN_USE");
+  expect(readFileSync(project.file, "utf8")).toBe(bytes);
+});
+
 test("object property edits reject collisions, invalid input and unknown endpoints before validation", async () => {
   const project = fixture();
   const source = store + ':Ebook :existing "text" .\n';
