@@ -1,3 +1,4 @@
+import type { Inferences } from "../../../application/ports/ontology-validator.js";
 import { Fragment, useMemo } from "react";
 import {
   Background, BackgroundVariant, BaseEdge, Handle, Position,
@@ -19,7 +20,7 @@ function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
           <span className="concept-glyph">{data.impossible ? <TriangleAlert size={21} /> : <Box size={21} strokeWidth={1.6} />}</span>
           <span className="concept-copy">
             <strong>{iriLabel({ iri: data.iri })}</strong>
-            <span>{data.impossible ? "Impossible class" : "Class"}</span>
+            <span>{data.impossible ? "Impossible class" : data.ruleCount ? "Class · " + data.ruleCount + (data.ruleCount === 1 ? " rule" : " rules") : "Class"}</span>
           </span>
         </button>
         {attributes.length > 0 && <div className="concept-attributes">
@@ -46,7 +47,7 @@ function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
 function PropertyLabelNode({ data, selected }: NodeProps<PropertyLabel>) {
   return (
     <button className="property-label" type="button" aria-label={data.description} title={data.iri} aria-pressed={selected}>
-      {iriLabel({ iri: data.iri })}
+      {data.labelText}
     </button>
   );
 }
@@ -56,8 +57,16 @@ function PropertyArrow({ id, data, markerEnd, style, selected }: EdgeProps<Prope
   return <BaseEdge id={id} path={data.path} markerEnd={markerEnd ?? ""} style={selected ? { ...style, strokeWidth: 3 } : style} />;
 }
 
+type InferredEdge = import("@xyflow/react").Edge<{ readonly path: string; readonly x: number; readonly y: number }, "inferred">;
+function InferredLink({ id, data, markerEnd, style, label }: EdgeProps<InferredEdge>) {
+  if (!data) return null;
+  return <BaseEdge id={id} path={data.path} markerEnd={markerEnd ?? ""} style={style}
+    label={label} labelX={data.x} labelY={data.y} labelStyle={{ fill: "#633c96", fontSize: 12, fontWeight: 600 }}
+    labelBgStyle={{ fill: "#f5efff" }} labelBgPadding={[5, 3]} labelBgBorderRadius={4} />;
+}
+
 const nodeTypes = { concept: ConceptNode, propertyLabel: PropertyLabelNode };
-const edgeTypes = { property: PropertyArrow };
+const edgeTypes = { property: PropertyArrow, inferred: InferredLink };
 const fitOptions = { padding: 0.18, maxZoom: 1.15 };
 
 function GraphControls() {
@@ -74,25 +83,29 @@ function GraphControls() {
   );
 }
 
-export function OntologyGraph({ projection, impossibleIris, selection, select }: {
+export function OntologyGraph({ projection, impossibleIris, selection, select, asserted, inferences, showInferred }: {
+  readonly showInferred: boolean;
+  readonly asserted: boolean;
+  readonly inferences: Inferences | undefined;
   readonly projection: OntologyProjection;
   readonly impossibleIris: ReadonlySet<string>;
   readonly selection: string | null;
   readonly select: (args: { readonly iri: string | null }) => void;
 }) {
-  const graph = useMemo(() => graphElements({ projection }), [projection]);
+  const graph = useMemo(() => graphElements({ projection, inferences }), [projection, inferences]);
   const property = projection.objectProperties?.find(p => p.iri === selection);
   const attribute = projection.dataProperties?.find(p => p.iri === selection);
-  const nodes = useMemo(() => graph.nodes.map(node => {
+  const nodes = useMemo(() => graph.nodes.filter(node => asserted || node.type === "concept").map(node => {
     const selected = node.data.iri === selection;
     if (node.type === "propertyLabel") return { ...node, selected };
     const iri = node.data.iri;
     const endpoint = iri === property?.domainIri || iri === property?.rangeIri || iri === attribute?.domainIri;
     return { ...node, selected, data: { ...node.data, impossible: impossibleIris.has(iri), endpoint, selectedAttribute: attribute?.iri ?? null } };
-  }), [graph, selection, property, attribute, impossibleIris]);
-  const edges = useMemo(() => graph.edges.map(edge =>
-    edge.type === "property" ? { ...edge, selected: edge.data?.iri === selection } : edge
-  ), [graph, selection]);
+  }), [graph, asserted, selection, property, attribute, impossibleIris]);
+  const edges = useMemo(() => graph.edges
+    .filter(edge => edge.type === "inferred" ? showInferred : asserted)
+    .map(edge => edge.type === "property" ? { ...edge, selected: edge.data?.iri === selection } : edge),
+    [graph, selection, asserted, showInferred]);
   return (
     <ReactFlow<ClassNode | PropertyLabel>
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}

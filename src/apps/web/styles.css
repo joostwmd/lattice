@@ -206,3 +206,28 @@ h1 { margin: 0; font-size: 29px; font-weight: 610; line-height: 1.18; letter-spa
 .validation-finding p, .validation-finding li { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
 .validation-finding li { margin-top: 12px; }
 .finding-link { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+
+.graph-title { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.layers, .layers label { display: flex; align-items: center; }
+.layers { border: 1px solid var(--line); border-radius: 7px; padding: 6px 0; font-size: 12px; font-weight: 560; }
+.layers label { gap: 7px; padding: 0 12px; height: 19px; cursor: pointer; }
+.layers input { margin: 0; accent-color: var(--forest); width: 14px; height: 14px; }
+.layers label:has(:disabled) { cursor: default; }
+.inferred-toggle { border-left: 1px solid var(--line); color: #65418e; }
+.inferred-toggle input { accent-color: #754ea7; }
+.inferred-toggle span { padding: 1px 5px; background: #f0e9fa; border-radius: 4px; }
+.inferred-key { color: #65418e; }
+.inferred-key i { width: 22px; border-top: 2px dashed #7950ae; }
+.conclusions { background: #faf7ff; color: #593783; }
+.rule-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.rule-list li { font-size: 13px; overflow-wrap: anywhere; }
+.rule-list li + li { border-top: 1px solid var(--line); }
+.rule-list button { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; width: 100%; padding: 8px 0; font-weight: 550; }
+.rule-list button:hover { text-decoration: underline; }
+.rule-list svg { flex-shrink: 0; }
+.rule-list p, .conclusions > p { font-size: 12px; line-height: 1.5; margin: 0 0 10px; color: var(--muted); }
+.rules .rule-list, .conclusions .rule-list { max-height: 248px; overflow-y: auto; }
+@media (max-width: 990px) {
+  .workspace-heading { min-height: fit-content; }
+  .legend { flex-wrap: wrap; gap: 5px 12px; padding: 6px 15px; }
+}

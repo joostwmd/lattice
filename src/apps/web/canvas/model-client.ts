@@ -1,7 +1,8 @@
+import { ruleSchema } from "../../../application/ontology/rule-schema.js";
 import { canvasValidationSchema, type CanvasValidation } from "../../api/canvas/validation-contract.js";
 import { z } from "zod";
 import { supportedDatatypes } from "../../../domain/ontology/property.js";
-import { aggregateSchema, decisionSchema, relationshipDecisionSchema, removalSchema } from "../../../application/ontology/annotations.js";
+import { aggregateSchema, ruleDecisionSchema, decisionSchema, relationshipDecisionSchema, removalSchema } from "../../../application/ontology/annotations.js";
 import type { ReadOntologyView } from "../../../application/use-cases/read-ontology/contract.js";
 
 export interface Model extends ReadOntologyView {
@@ -20,6 +21,9 @@ const modelSchema = z.object({
     disjointPairs: z.array(z.tuple([z.string(), z.string()])),
     objectProperties: z.array(z.object({ iri: z.string(), domainIri: z.string(), rangeIri: z.string() })).optional(),
     dataProperties: z.array(z.object({ iri: z.string(), domainIri: z.string(), datatypeIri: z.enum(supportedDatatypes) })).optional(),
+    rules: z.array(ruleSchema).optional(),
+    ruleDecisions: z.array(ruleDecisionSchema).optional(),
+    equivalentPairs: z.array(z.tuple([z.string(), z.string()])).optional(),
     propertyDecisions: z.array(decisionSchema).optional(),
     aggregates: z.array(aggregateSchema).optional(),
     classDecisions: z.array(decisionSchema).optional(),

@@ -1,3 +1,5 @@
+import type { Inferences } from "../../../application/ports/ontology-validator.js";
+import { InferenceDetails, RuleDetails } from "./rule-details";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
 import type { DataProperty, ObjectProperty } from "../../../domain/ontology/property.js";
 import { ValidationPanel } from "./validation-panel";
@@ -50,7 +52,8 @@ function PropertyList({ title, properties, choose }: {
   );
 }
 
-function PropertyDetails({ model, property, choose }: {
+function PropertyDetails({ model, property, choose, children }: {
+  readonly children: React.ReactNode;
   readonly model: Model; readonly property: Property; readonly choose: Choose;
 }) {
   const { iri, domainIri } = property;
@@ -67,6 +70,7 @@ function PropertyDetails({ model, property, choose }: {
         {[...new Set(reasons)].map(reason =>
           <p key={reason} className="decision-reason"><strong>Why this property exists</strong>{reason}</p>)}
       </section>
+      {children}
       <section className="inspector-section">
         <h3>Domain</h3>
         <ClassList classes={[domainIri]} choose={choose} />
@@ -119,14 +123,15 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
   );
 }
 
-function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly iri: string; readonly choose: Choose }) {
+function ClassDetails({ model, iri, choose, children }: { readonly children: React.ReactNode; readonly model: Model; readonly iri: string; readonly choose: Choose }) {
   const { subclassEdges, disjointPairs, objectProperties = [] } = model.projection;
   const parents = subclassEdges.filter(edge => edge.child === iri).map(edge => edge.parent);
-  const children = subclassEdges.filter(edge => edge.parent === iri).map(edge => edge.child);
+  const subclasses = subclassEdges.filter(edge => edge.parent === iri).map(edge => edge.child);
   const disjoint = disjointPairs.filter(pair => pair.includes(iri)).map(([left, right]) => left === iri ? right : left);
   const relations = [
+    ...(model.projection.equivalentPairs?.length ? [{ title: "Equivalent to", values: model.projection.equivalentPairs.filter(pair => pair.includes(iri)).map(([a,b]) => a === iri ? b : a), icon: ArrowRight }] : []),
     { title: "Subclass of", values: parents, icon: ArrowUpRight },
-    { title: "Direct subclasses", values: children, icon: ArrowDownLeft },
+    { title: "Direct subclasses", values: subclasses, icon: ArrowDownLeft },
     { title: "Disjoint with", values: disjoint, icon: Unlink2 },
   ];
   return (
@@ -143,6 +148,7 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
             <strong title={parentIri}>Removed parent · {iriLabel({ iri: parentIri })}</strong>{reason}
           </p>)}
       </section>
+      {children}
       <DomainDesign model={model} selection={iri} choose={choose} />
       <PropertyList title="Data properties" properties={model.projection.dataProperties?.filter(p => p.domainIri === iri) ?? []} choose={choose} />
       <PropertyList title="Outgoing properties" properties={objectProperties.filter(p => p.domainIri === iri)} choose={choose} />
@@ -157,20 +163,26 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
   );
 }
 
-export function Inspector({ model, selection, choose }: {
+export function Inspector({ model, selection, choose, inferences }: {
+  readonly inferences: Inferences | undefined;
   readonly model: Model; readonly selection: string | null; readonly choose: Choose;
 }) {
   const property = model.projection.objectProperties?.find(p => p.iri === selection)
     ?? model.projection.dataProperties?.find(p => p.iri === selection);
+  const details = <>
+    {inferences && <InferenceDetails model={model} selection={selection} choose={choose} inferences={inferences} />}
+    <RuleDetails model={model} selection={selection} choose={choose} />
+  </>;
   const title = selection === null ? "Model inspector" : property ? "Property inspector" : "Class inspector";
   return (
     <aside className="inspector" aria-label="Inspector">
       <header className="inspector-header"><ListTree size={18} /><h2>{title}</h2></header>
       <div className="inspector-body" key={selection}>
         <ValidationPanel model={model} selection={selection} choose={choose} />
+        {selection === null && details}
         {selection === null && <ModelOverview model={model} choose={choose} />}
-        {property && <PropertyDetails model={model} property={property} choose={choose} />}
-        {selection !== null && !property && <ClassDetails model={model} iri={selection} choose={choose} />}
+        {property && <PropertyDetails model={model} property={property} choose={choose}>{details}</PropertyDetails>}
+        {selection !== null && !property && <ClassDetails model={model} iri={selection} choose={choose}>{details}</ClassDetails>}
       </div>
     </aside>
   );
