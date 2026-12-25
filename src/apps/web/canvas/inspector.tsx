@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
-import type { ObjectProperty } from "../../../domain/ontology/property.js";
+import type { DataProperty, ObjectProperty } from "../../../domain/ontology/property.js";
 import { ValidationPanel } from "./validation-panel";
 import { DomainDesign } from "./domain-design";
 import { useState } from "react";
@@ -8,6 +8,7 @@ import type { Model } from "./model-client";
 import { iriLabel } from "./iri-label";
 
 type Choose = (args: { readonly iri: string | null }) => void;
+type Property = ObjectProperty | DataProperty;
 
 function ClassList({ classes, choose }: { readonly classes: readonly string[]; readonly choose: Choose }) {
   return (
@@ -23,7 +24,7 @@ function ClassList({ classes, choose }: { readonly classes: readonly string[]; r
 
 function PropertyList({ title, properties, choose }: {
   readonly title: string;
-  readonly properties: readonly ObjectProperty[];
+  readonly properties: readonly Property[];
   readonly choose: Choose;
 }) {
   if (!properties.length) return null;
@@ -31,29 +32,37 @@ function PropertyList({ title, properties, choose }: {
     <section className="inspector-section">
       <h3>{title}<span className="count">{properties.length}</span></h3>
       <ul className="class-list property-list">
-        {properties.map(({ iri, domainIri, rangeIri }) => (
-          <li key={iri}><button type="button" onClick={() => choose({ iri })} title={iri}>
-            <ArrowRight size={16} />
-            <span>{iriLabel({ iri })}<small>{iriLabel({ iri: domainIri })} → {iriLabel({ iri: rangeIri })}</small></span>
-            <ChevronRight size={14} />
-          </button></li>
-        ))}
+        {properties.map(property => {
+          const { iri, domainIri } = property;
+          const data = "datatypeIri" in property;
+          return (
+            <li key={iri}><button type="button" onClick={() => choose({ iri })} title={iri}>
+              {data ? <Braces size={16} /> : <ArrowRight size={16} />}
+              <span>{iriLabel({ iri })}<small>{iriLabel({ iri: domainIri })} {data
+                ? `· xsd:${iriLabel({ iri: property.datatypeIri })}`
+                : `→ ${iriLabel({ iri: property.rangeIri })}`}</small></span>
+              <ChevronRight size={14} />
+            </button></li>
+          );
+        })}
       </ul>
     </section>
   );
 }
 
 function PropertyDetails({ model, property, choose }: {
-  readonly model: Model; readonly property: ObjectProperty; readonly choose: Choose;
+  readonly model: Model; readonly property: Property; readonly choose: Choose;
 }) {
-  const { iri, domainIri, rangeIri } = property;
+  const { iri, domainIri } = property;
+  const data = "datatypeIri" in property;
+  const Icon = data ? Braces : ArrowRight;
   const reasons = model.projection.propertyDecisions?.filter(item => item.iri === iri).map(item => item.reason);
   return (
     <>
       <section className="inspector-section selected-section">
         <Button size="sm" variant="ghost" className="return-button" onClick={() => choose({ iri: null })}><ArrowLeft />Model overview</Button>
-        <div className="selected-name"><span className="concept-glyph property-glyph"><ArrowRight size={20} /></span><h3>{iriLabel({ iri })}</h3></div>
-        <div className="iri-label"><Braces size={14} />Object property IRI</div>
+        <div className="selected-name"><span className="concept-glyph property-glyph"><Icon size={20} /></span><h3>{iriLabel({ iri })}</h3></div>
+        <div className="iri-label"><Braces size={14} />{data ? "Data" : "Object"} property IRI</div>
         <code className="iri-value">{iri}</code>
         {[...new Set(reasons)].map(reason =>
           <p key={reason} className="decision-reason"><strong>Why this property exists</strong>{reason}</p>)}
@@ -62,10 +71,17 @@ function PropertyDetails({ model, property, choose }: {
         <h3>Domain</h3>
         <ClassList classes={[domainIri]} choose={choose} />
       </section>
-      <section className="inspector-section">
-        <h3>Range</h3>
-        <ClassList classes={[rangeIri]} choose={choose} />
-      </section>
+      {data ? (
+        <section className="inspector-section">
+          <h3>Datatype <code className="datatype">xsd:{iriLabel({ iri: property.datatypeIri })}</code></h3>
+          <code className="iri-value">{property.datatypeIri}</code>
+        </section>
+      ) : (
+        <section className="inspector-section">
+          <h3>Range</h3>
+          <ClassList classes={[property.rangeIri]} choose={choose} />
+        </section>
+      )}
     </>
   );
 }
@@ -98,6 +114,7 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
         {visible.length === 0 && <p className="muted">{query ? "No matching classes." : "No named classes."}</p>}
       </section>
       <PropertyList title="Object properties" properties={model.projection.objectProperties ?? []} choose={choose} />
+      <PropertyList title="Data properties" properties={model.projection.dataProperties ?? []} choose={choose} />
     </>
   );
 }
@@ -127,6 +144,7 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
           </p>)}
       </section>
       <DomainDesign model={model} selection={iri} choose={choose} />
+      <PropertyList title="Data properties" properties={model.projection.dataProperties?.filter(p => p.domainIri === iri) ?? []} choose={choose} />
       <PropertyList title="Outgoing properties" properties={objectProperties.filter(p => p.domainIri === iri)} choose={choose} />
       <PropertyList title="Incoming properties" properties={objectProperties.filter(p => p.rangeIri === iri)} choose={choose} />
       {relations.map(({ title, values, icon: Icon }) => (
@@ -142,7 +160,8 @@ function ClassDetails({ model, iri, choose }: { readonly model: Model; readonly 
 export function Inspector({ model, selection, choose }: {
   readonly model: Model; readonly selection: string | null; readonly choose: Choose;
 }) {
-  const property = model.projection.objectProperties?.find(p => p.iri === selection);
+  const property = model.projection.objectProperties?.find(p => p.iri === selection)
+    ?? model.projection.dataProperties?.find(p => p.iri === selection);
   const title = selection === null ? "Model inspector" : property ? "Property inspector" : "Class inspector";
   return (
     <aside className="inspector" aria-label="Inspector">

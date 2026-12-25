@@ -5,6 +5,25 @@ const customer = "https://example.com/store#Customer";
 const order = "https://example.com/store#Order";
 const places = { iri: "https://example.com/store#places", domainIri: customer, rangeIri: order };
 
+test("data properties expand the domain card without datatype nodes or extra edges", () => {
+  const dataProperties = ["price", "tax"].map(name => ({
+    iri: "urn:" + name, domainIri: order, datatypeIri: "http://www.w3.org/2001/XMLSchema#decimal",
+  }));
+  const projection = {
+    classes: [customer, order], subclassEdges: [], disjointPairs: [], objectProperties: [places], dataProperties,
+  };
+  const { nodes, edges } = graphElements({ projection });
+  const concepts = nodes.filter(node => node.type === "concept");
+  expect(concepts).toHaveLength(2);
+  expect(edges).toHaveLength(1);
+  const [subject, object] = concepts;
+  expect(subject.data.attributes).toEqual([]);
+  expect(object.data.attributes).toEqual(dataProperties);
+  expect(object.height).toBeGreaterThan(subject.height);
+  expect(subject.position.y + subject.height).toBeLessThan(object.position.y);
+  expect(object.measured.height).toBe(object.height);
+});
+
 test("parallel, opposite and self properties have independent labels and directed paths", () => {
   const projection = {
     classes: [customer, order], subclassEdges: [], disjointPairs: [],

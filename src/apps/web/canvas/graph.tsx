@@ -7,18 +7,32 @@ import { Box, Maximize, Minus, Plus, TriangleAlert } from "lucide-react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
 import { Button } from "../components/ui/button";
 import { iriLabel } from "./iri-label";
-import { graphElements, type ClassNode, type PropertyLabel, type PropertyEdge } from "./graph-layout";
+import { graphElements, maxVisibleAttributes, type ClassNode, type PropertyLabel, type PropertyEdge } from "./graph-layout";
 
 function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
+  const attributes = data.attributes;
+  const state = data.impossible ? " impossible" : data.endpoint ? " endpoint" : "";
   return (
     <>
-      <button className={data.impossible ? "concept impossible" : data.endpoint ? "concept endpoint" : "concept"} type="button" aria-pressed={selected} title={data.iri}>
-        <span className="concept-glyph">{data.impossible ? <TriangleAlert size={21} /> : <Box size={21} strokeWidth={1.6} />}</span>
-        <span className="concept-copy">
-          <strong>{iriLabel({ iri: data.iri })}</strong>
-          <span>{data.impossible ? "Impossible class" : "Class"}</span>
-        </span>
-      </button>
+      <div className={`concept${state}`} data-selected={selected}>
+        <button className="concept-heading" type="button" aria-pressed={selected} title={data.iri}>
+          <span className="concept-glyph">{data.impossible ? <TriangleAlert size={21} /> : <Box size={21} strokeWidth={1.6} />}</span>
+          <span className="concept-copy">
+            <strong>{iriLabel({ iri: data.iri })}</strong>
+            <span>{data.impossible ? "Impossible class" : "Class"}</span>
+          </span>
+        </button>
+        {attributes.length > 0 && <div className="concept-attributes">
+          {attributes.slice(0, maxVisibleAttributes).map(({ iri, datatypeIri }) => (
+            <button type="button" key={iri} data-attribute={iri} title={iri} aria-pressed={data.selectedAttribute === iri}>
+              <span>{iriLabel({ iri })}</span><code>{iriLabel({ iri: datatypeIri })}</code>
+            </button>
+          ))}
+          {attributes.length > maxVisibleAttributes && (
+            <button type="button" className="more-attributes">+{attributes.length - maxVisibleAttributes} more in inspector</button>
+          )}
+        </div>}
+      </div>
       {Object.values(Position).map(side => (
         <Fragment key={side}>
           <Handle id={`from-${side}`} type="source" position={side} isConnectable={false} aria-hidden="true" />
@@ -68,13 +82,14 @@ export function OntologyGraph({ projection, impossibleIris, selection, select }:
 }) {
   const graph = useMemo(() => graphElements({ projection }), [projection]);
   const property = projection.objectProperties?.find(p => p.iri === selection);
+  const attribute = projection.dataProperties?.find(p => p.iri === selection);
   const nodes = useMemo(() => graph.nodes.map(node => {
     const selected = node.data.iri === selection;
     if (node.type === "propertyLabel") return { ...node, selected };
     const iri = node.data.iri;
-    const endpoint = iri === property?.domainIri || iri === property?.rangeIri;
-    return { ...node, selected, data: { iri, impossible: impossibleIris.has(iri), endpoint } };
-  }), [graph, selection, property, impossibleIris]);
+    const endpoint = iri === property?.domainIri || iri === property?.rangeIri || iri === attribute?.domainIri;
+    return { ...node, selected, data: { ...node.data, impossible: impossibleIris.has(iri), endpoint, selectedAttribute: attribute?.iri ?? null } };
+  }), [graph, selection, property, attribute, impossibleIris]);
   const edges = useMemo(() => graph.edges.map(edge =>
     edge.type === "property" ? { ...edge, selected: edge.data?.iri === selection } : edge
   ), [graph, selection]);
@@ -85,7 +100,10 @@ export function OntologyGraph({ projection, impossibleIris, selection, select }:
       nodesDraggable={false} nodesConnectable={false} nodesFocusable={false}
       edgesReconnectable={false} edgesFocusable={false} elementsSelectable={false}
       deleteKeyCode={null} panOnDrag zoomOnScroll preventScrolling
-      onNodeClick={(_, node) => select({ iri: node.data.iri })}
+      onNodeClick={(event, node) => {
+        const row = event.target instanceof Element ? event.target.closest("[data-attribute]") : null;
+        select({ iri: row?.getAttribute("data-attribute") ?? node.data.iri });
+      }}
       onEdgeClick={(_, edge) => {
         if (edge.type === "property" && typeof edge.data?.iri === "string") select({ iri: edge.data.iri });
       }}

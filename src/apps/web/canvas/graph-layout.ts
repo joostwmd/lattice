@@ -1,15 +1,21 @@
 import { Graph as LayoutGraph, layout, type GraphLabel, type NodeLabel, type EdgeLabel } from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
+import type { DataProperty } from "../../../domain/ontology/property.js";
 import { iriLabel } from "./iri-label";
 
-const nodeWidth = 188;
-const nodeHeight = 66;
+export const maxVisibleAttributes = 5;
 const subclassColor = "#527a70";
 const disjointColor = "#a26336";
 const propertyColor = "#346ba1";
 
-export type ClassNode = Node<{ readonly iri: string; readonly impossible?: boolean; readonly endpoint?: boolean }, "concept">;
+export type ClassNode = Node<{
+  readonly iri: string;
+  readonly attributes: readonly DataProperty[];
+  readonly selectedAttribute?: string | null;
+  readonly impossible?: boolean;
+  readonly endpoint?: boolean;
+}, "concept">;
 export type PropertyLabel = Node<{ readonly iri: string; readonly description: string }, "propertyLabel">;
 export type PropertyEdge = Edge<{ readonly iri: string; readonly path: string }, "property">;
 
@@ -21,7 +27,7 @@ function propertyPath({ start, label, loop, reversed }: {
 }) {
   if (loop) {
     // Leave room for the label on the right, with separate exit and entry points.
-    const x = start.x! + nodeWidth / 2;
+    const x = start.x! + start.width! / 2;
     const y = start.y!;
     const bend = label.x!;
     return `M ${x} ${y - 17} C ${bend} ${y - 17} ${bend} ${y - 36} ${bend} ${y} S ${bend} ${y + 17} ${x} ${y + 17}`;
@@ -33,13 +39,17 @@ function propertyPath({ start, label, loop, reversed }: {
 export function graphElements({ projection }: { readonly projection: OntologyProjection }) {
   const graph = new LayoutGraph<GraphLabel, NodeLabel, EdgeLabel>({ multigraph: true });
   const properties = projection.objectProperties ?? [];
-  graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : 100, ranksep: properties.length ? 60 : 87, edgesep: 25 });
+  const ranksep = projection.dataProperties?.length ? 44 : properties.length ? 60 : 87;
+  graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : 100, ranksep, edgesep: 25 });
   graph.setDefaultEdgeLabel(() => ({}));
+  const attributes = Map.groupBy(projection.dataProperties ?? [], field => field.domainIri);
   const ids = new Map<string, string>();
   projection.classes.forEach(iri => {
     const id = encodeURIComponent(iri);
     ids.set(iri, id);
-    graph.setNode(id, { width: nodeWidth, height: nodeHeight });
+    const count = attributes.get(iri)?.length ?? 0;
+    const rows = count > maxVisibleAttributes ? maxVisibleAttributes + 1 : count;
+    graph.setNode(id, { width: count ? 218 : 188, height: 66 + 26 * rows });
   });
   for (const { child, parent } of projection.subclassEdges) {
     graph.setEdge(ids.get(parent)!, ids.get(child)!);
@@ -62,14 +72,14 @@ export function graphElements({ projection }: { readonly projection: OntologyPro
 
   const nodes: (ClassNode | PropertyLabel)[] = projection.classes.map(iri => {
     const id = ids.get(iri)!;
-    const { x, y } = graph.node(id);
+    const { x, y, width, height } = graph.node(id);
     return {
-      id, type: "concept", data: { iri },
-      width: nodeWidth, height: nodeHeight,
+      id, type: "concept", data: { iri, attributes: attributes.get(iri) ?? [] },
+      width: width!, height: height!,
       // These nodes have fixed dimensions. Keep React Flow's handle measurements
       // when selection or validation replaces a controlled node.
-      measured: { width: nodeWidth, height: nodeHeight },
-      position: { x: x! - nodeWidth / 2, y: y! - nodeHeight / 2 },
+      measured: { width: width!, height: height! },
+      position: { x: x! - width! / 2, y: y! - height! / 2 },
     };
   });
 

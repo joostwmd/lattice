@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowRight, Box, Network, Spline } from "lucide-react";
+import { ArrowRight, Box, Braces, Network, Spline } from "lucide-react";
 import { OntologyGraph } from "./graph";
 import { Inspector } from "./inspector";
 import type { Model } from "./model-client";
@@ -14,7 +14,9 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
     check?.state === "completed" && check.report.classSatisfiability === "failed" ? check.report.unsatisfiableClasses : [],
   ), [check]);
   const properties = projection.objectProperties ?? [];
-  const selection = chosen !== null && (projection.classes.includes(chosen) || properties.some(p => p.iri === chosen)) ? chosen : null;
+  const attributes = projection.dataProperties ?? [];
+  const selection = chosen !== null && (projection.classes.includes(chosen) ||
+    properties.some(p => p.iri === chosen) || attributes.some(p => p.iri === chosen)) ? chosen : null;
   const classCount = projection.classes.length;
   const edgeCount = projection.subclassEdges.length + projection.disjointPairs.length + properties.length;
 
@@ -22,8 +24,9 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
     setChosen(iri);
     if (iri !== null) {
       const property = properties.find(p => p.iri === iri);
+      const domainIri = property?.domainIri ?? attributes.find(p => p.iri === iri)?.domainIri;
       const nodes = flow.getNodes().filter(({ data }) =>
-        data.iri === iri || data.iri === property?.domainIri || data.iri === property?.rangeIri);
+        data.iri === iri || data.iri === domainIri || data.iri === property?.rangeIri);
       if (nodes.length) void flow.fitView({ nodes, maxZoom: 1.15, padding: 0.3 });
     }
   }
@@ -37,6 +40,10 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
             <span><Box />{classCount} {classCount === 1 ? "class" : "classes"}</span>
             <span className="summary-separator" />
             <span><Spline />{edgeCount} {edgeCount === 1 ? "relationship" : "relationships"}</span>
+            {attributes.length > 0 && <>
+              <span className="summary-separator" />
+              <span><Braces />{attributes.length} {attributes.length === 1 ? "attribute" : "attributes"}</span>
+            </>}
           </div>
         </header>
         <div className="canvas">

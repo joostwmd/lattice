@@ -1,5 +1,6 @@
 import { canvasValidationSchema, type CanvasValidation } from "../../api/canvas/validation-contract.js";
 import { z } from "zod";
+import { supportedDatatypes } from "../../../domain/ontology/property.js";
 import { aggregateSchema, decisionSchema, relationshipDecisionSchema, removalSchema } from "../../../application/ontology/annotations.js";
 import type { ReadOntologyView } from "../../../application/use-cases/read-ontology/contract.js";
 
@@ -18,6 +19,7 @@ const modelSchema = z.object({
     subclassEdges: z.array(z.object({ child: z.string(), parent: z.string() })),
     disjointPairs: z.array(z.tuple([z.string(), z.string()])),
     objectProperties: z.array(z.object({ iri: z.string(), domainIri: z.string(), rangeIri: z.string() })).optional(),
+    dataProperties: z.array(z.object({ iri: z.string(), domainIri: z.string(), datatypeIri: z.enum(supportedDatatypes) })).optional(),
     propertyDecisions: z.array(decisionSchema).optional(),
     aggregates: z.array(aggregateSchema).optional(),
     classDecisions: z.array(decisionSchema).optional(),
