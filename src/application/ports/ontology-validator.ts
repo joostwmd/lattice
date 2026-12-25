@@ -7,6 +7,18 @@ const passed = z.literal("passed");
 const failed = z.literal("failed");
 const skipped = z.literal("not-run");
 
+const pair = z.tuple([iri, iri]).refine(([left, right]) => left !== right);
+const inferencesSchema = z.strictObject({
+  subclassEdges: z.array(z.strictObject({ child: iri, parent: iri }).refine(edge => edge.child !== edge.parent)),
+  equivalentPairs: z.array(pair),
+  disjointPairs: z.array(pair),
+  individualTypes: z.array(z.strictObject({ individual: iri, classIri: iri })),
+  objectAssertions: z.array(z.strictObject({ subject: iri, propertyIri: iri, object: iri })),
+  truncated: z.boolean(),
+}).refine(value => value.subclassEdges.length + value.equivalentPairs.length + value.disjointPairs.length +
+  value.individualTypes.length + value.objectAssertions.length <= 512);
+export type Inferences = z.infer<typeof inferencesSchema>;
+
 export const validationReportSchema = z.union([
   z.strictObject({
     profile: failed, consistency: skipped, classSatisfiability: skipped,
@@ -18,11 +30,11 @@ export const validationReportSchema = z.union([
   }),
   z.strictObject({
     profile: passed, consistency: passed, classSatisfiability: passed,
-    unsatisfiableClasses: z.tuple([]), findings: z.tuple([]),
+    unsatisfiableClasses: z.tuple([]), findings: z.tuple([]), inferences: inferencesSchema.optional(),
   }),
   z.strictObject({
     profile: passed, consistency: passed, classSatisfiability: failed,
-    unsatisfiableClasses: z.array(iri).min(1),
+    unsatisfiableClasses: z.array(iri).min(1), inferences: inferencesSchema.optional(),
     findings: z.array(z.strictObject({ code: z.literal("UNSATISFIABLE_CLASS"), iri })).min(1),
   }).refine(({ findings, unsatisfiableClasses }) =>
     findings.length === unsatisfiableClasses.length && new Set(unsatisfiableClasses).size === findings.length

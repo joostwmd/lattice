@@ -24,6 +24,16 @@ test.each([
   ["bad JSON", "echo partial"],
   ["nonzero exit after printing a pass", `echo '${JSON.stringify(valid)}'; exit 3`],
   ["unexpected version", `echo '${JSON.stringify({ ...valid, protocolVersion: 2 })}'`],
+  ["missing inferences after successful reasoning", `echo '${JSON.stringify(valid)}'`],
+  ["malformed inferred edges", `echo '${JSON.stringify({ ...valid, report: { ...valid.report, inferences: {
+    subclassEdges: [{ child: "urn:a", parent: "urn:a" }], equivalentPairs: [], disjointPairs: [],
+    individualTypes: [], objectAssertions: [], truncated: false,
+  } } })}'`],
+  ["inferences after consistency failure", `echo '${JSON.stringify({ ...valid, report: {
+    profile: "passed", consistency: "failed", classSatisfiability: "not-run",
+    findings: [{ code: "INCONSISTENT_ONTOLOGY" }],
+    inferences: { subclassEdges: [], equivalentPairs: [], disjointPairs: [], individualTypes: [], objectAssertions: [], truncated: false },
+  } })}'`],
   ["contradictory stages", `echo '${JSON.stringify({ ...valid, report: { ...valid.report, profile: "failed" } })}'`],
   ["excess output", "head -c 300000 /dev/zero"],
 ])("%s cannot produce a validation report", async (_name, script) => {

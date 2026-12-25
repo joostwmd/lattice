@@ -94,11 +94,13 @@ public final class ValidatorMain {
             if (!reasoner.isConsistent()) return Map.of(
                 "profile", "passed", "consistency", "failed", "classSatisfiability", "not-run",
                 "findings", List.of(Map.of("code", "INCONSISTENT_ONTOLOGY")));
-            var impossible = reasoner.getUnsatisfiableClasses().getEntitiesMinusBottom().stream()
+            var unsatisfiable = reasoner.getUnsatisfiableClasses().getEntitiesMinusBottom();
+            var impossible = unsatisfiable.stream()
                 .map(c -> c.getIRI().toString()).sorted().toList();
+            var inferences = new Inferences(new Inferences.Input(JSON, ontology, reasoner, unsatisfiable)).collect();
             return Map.of("profile", "passed", "consistency", "passed",
                           "classSatisfiability", impossible.isEmpty() ? "passed" : "failed",
-                          "unsatisfiableClasses", impossible,
+                          "unsatisfiableClasses", impossible, "inferences", inferences,
                           "findings", impossible.stream().map(iri -> Map.of("code", "UNSATISFIABLE_CLASS", "iri", iri)).toList());
         } finally {
             reasoner.dispose();

@@ -2,7 +2,7 @@ FROM maven:3.9.9-eclipse-temurin-17@sha256:f58d59b6273e785ac0a4477f6e9b5ba1d7731
 WORKDIR /build
 COPY src/infrastructure/hermit/runner/pom.xml .
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/validator/lib
-COPY src/infrastructure/hermit/runner/ValidatorMain.java src/main/java/lattice/ValidatorMain.java
+COPY src/infrastructure/hermit/runner/*.java src/main/java/lattice/
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q package && cp target/ontology-validator-1.jar /validator/
 
 FROM eclipse-temurin:17-jre-jammy@sha256:fd8fcfc0a08450cb9989b780d5c2d4e62d10d94bb7a0624e41d5431dc09fbaf9 AS jre

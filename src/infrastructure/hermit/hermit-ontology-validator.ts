@@ -10,7 +10,9 @@ import { LatticeError } from "../../domain/errors.js";
 const executeFile = promisify(execFile);
 const protocolVersion = z.literal(1);
 const responseSchema = z.discriminatedUnion("outcome", [
-  z.strictObject({ protocolVersion, outcome: z.literal("completed"), report: validationReportSchema }),
+  z.strictObject({ protocolVersion, outcome: z.literal("completed"), report: validationReportSchema.refine(
+    report => report.consistency !== "passed" || report.inferences !== undefined,
+  ) }),
   z.strictObject({ protocolVersion, outcome: z.literal("rejected"), code: z.enum(["INVALID_TURTLE", "UNSUPPORTED_MODEL", "IMPORTS_DISABLED"]) }),
 ]);
 
