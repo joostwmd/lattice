@@ -8,7 +8,10 @@ export type ValidateOntologyQuery = Readonly<z.input<typeof validateOntologyQuer
 export type ValidateOntologyView = ValidationReport & { readonly revision: Revision };
 export type ValidateFailure = LoadError | ValidatorError | "REVISION_CONFLICT";
 
-export const runnerFailureCodes = ["VALIDATOR_TIMEOUT", "VALIDATOR_FAILED", "VALIDATOR_UNAVAILABLE"] as const;
+export const runnerFailureCodes = [
+  "VALIDATOR_TIMEOUT", "VALIDATOR_FAILED", "VALIDATOR_UNAVAILABLE",
+  "INVALID_TURTLE", "UNSUPPORTED_MODEL", "IMPORTS_DISABLED", "MODEL_TOO_LARGE",
+] as const satisfies readonly ValidatorError[];
 type RunnerFailure = typeof runnerFailureCodes[number];
 
 export class ValidationRunError extends LatticeError<RunnerFailure> {

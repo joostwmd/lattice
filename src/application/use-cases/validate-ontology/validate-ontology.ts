@@ -24,10 +24,15 @@ export class ValidateOntology extends UseCase<typeof validateOntologyQuerySchema
     if (expectedRevision !== undefined && expectedRevision !== revision) {
       return { ok: false, error: new LatticeError({ code: "REVISION_CONFLICT" }) };
     }
-    const report = await this.dependencies.validator.check({ document });
+    let report;
+    try {
+      report = await this.dependencies.validator.check({ document });
+    } catch (cause) {
+      return { ok: false, error: new ValidationRunError({ code: "VALIDATOR_FAILED", revision, cause }) };
+    }
     if (!report.ok) {
       const { code } = report.error;
-      if (code === "VALIDATOR_TIMEOUT" || code === "VALIDATOR_FAILED" || code === "VALIDATOR_UNAVAILABLE") {
+      if (code !== "VALIDATOR_BUSY") {
         return { ok: false, error: new ValidationRunError({ code, revision, cause: report.error }) };
       }
       return report;
