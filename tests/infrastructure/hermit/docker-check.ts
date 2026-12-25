@@ -24,6 +24,16 @@ const purchases = seed + `
 :alice a owl:NamedIndividual .
 :order1 a owl:NamedIndividual .
 `;
+const catalog = seed + `
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+:price a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:decimal .
+:name a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:string .
+:stock a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:integer .
+:available a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:boolean .
+:createdAt a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:dateTime .
+:book42 a owl:NamedIndividual, :Product ; :name "Book" ; :stock 5 ; :available true ;
+    :createdAt "2026-12-25T10:00:00Z"^^xsd:dateTime .
+`;
 const cardinality = '[ a owl:Restriction ; owl:onProperty :hasCustomer ; owl:maxCardinality "0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ]';
 const root = mkdtempSync(join(tmpdir(), "lattice-validation-"));
 const file = join(root, "ontology.ttl");
@@ -56,6 +66,12 @@ try {
   assert.equal(validate({ document: asserted.replace("owl:disjointWith :PhysicalProduct", "rdfs:subClassOf :Product") }).consistency, "passed");
   assert.equal(validate({ document: order }).consistency, "passed");
   assert.equal(validate({ document: purchases + ":alice :places :order1 ." }).consistency, "passed");
+  assert.equal(validate({ document: catalog }).classSatisfiability, "passed");
+  assert.equal(validate({ document: catalog + ":book42 :price 19.99 ." }).classSatisfiability, "passed");
+  const wrongType = validate({ document: catalog + ':book42 :price "expensive" .', exit: 1 });
+  assert.equal(wrongType.profile, "passed");
+  assert.equal(wrongType.consistency, "failed");
+  assert.equal(wrongType.classSatisfiability, "not-run");
   for (const individual of [":alice", ":order1"]) {
     const document = purchases + `:alice :places :order1 . ${individual} a :Parcel .`;
     assert.equal(validate({ document, exit: 1 }).consistency, "failed");
@@ -72,7 +88,7 @@ try {
   assert.equal(validate({ document: seed + ":rule a <http://www.w3.org/2003/11/swrl#Imp> .", exit: 1 }).code, "UNSUPPORTED_MODEL");
   assert.equal(validate({ document: seed, args: ["--expected-revision", "0".repeat(64)], exit: 1 }).code, "REVISION_CONFLICT");
   assert.equal(validate({ document: "#".repeat(1024 * 1024 + 1), exit: 1 }).code, "MODEL_TOO_LARGE");
-  console.log("Real image passed the store, object property domain and range, OWL profile, open-world, input failure, revision and byte-preservation checks.");
+  console.log("Real image passed the store, object and data properties, OWL profile, open-world, input failure, revision and byte-preservation checks.");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -75,6 +75,9 @@ test("reads external object properties alongside unsupported definitions without
     { iri: ns + "references", domainIri: ns + "Ebook", rangeIri: ns + "Product" },
   ]);
   expect(view.projection.classes).toHaveLength(4);
+  expect(view.projection.dataProperties).toEqual([
+    { iri: ns + "price", domainIri: ns + "Product", datatypeIri: "http://www.w3.org/2001/XMLSchema#decimal" },
+  ]);
   expect(view.projection.propertyDecisions).toBeUndefined();
   expect(view.coverageWarnings.join(" ")).toContain(ns + "complex");
   expect(view.revision).toBe(createHash("sha256").update(bytes).digest("hex"));
