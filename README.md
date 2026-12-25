@@ -33,7 +33,11 @@ docker compose -f docker/compose.dev.yaml exec -T lattice lattice validate
 
 To check a specific revision, append `--expected-revision <sha256>`. Lattice hashes the original file bytes, checks that revision, and passes the same snapshot to a fresh Java process. A completed report carries the revision, OWL 2 DL profile status, consistency status, class satisfiability status, and findings. An inconsistent ontology skips the class check. An unsatisfiable named class can occur in an otherwise consistent ontology. The CLI writes completed reports to stdout and exits 0 when all stages pass, or 1 for findings. Input and runner failures produce a JSON error on stderr. Invalid command arguments exit 2.
 
-Validation accepts self-contained Turtle with absolute IRIs or an explicit base. Imports, SWRL rules, and unsupported datatypes are rejected. The input limit is 1 MiB. The server runs one validator at a time, with a 15-second deadline, a 256 MiB JVM heap, and a 256 KiB limit on each output stream. The canvas shows the latest MCP validation for the displayed revision. Select a flagged class in the inspector to focus its node. A host edit clears the displayed finding on the next poll. Reports live in server memory and reset on restart. The standalone CLI returns its report to the terminal.
+Validation accepts self-contained Turtle with absolute IRIs or an explicit base. Imports, SWRL rules, and unsupported datatypes are rejected. The input limit is 1 MiB. The server runs one validator at a time, with a 15-second deadline, a 256 MiB JVM heap, and a 256 KiB limit on each output stream. The standalone CLI returns its report to the terminal.
+
+The server checks the saved ontology on startup, even with no browser connected. It polls the mounted file's SHA-256 revision about once a second while idle. Changing the bytes triggers a fresh check, including when an editor replaces the whole file. Edits made during a check are picked up together on the next poll. A successful MCP apply supplies the report for the saved revision, so the server skips a second check. Previews stay private.
+
+The read-only canvas refreshes automatically and shows **Validating…** while it waits for a report matching the displayed revision. Select a flagged class in the inspector to focus its node. A failed check stays visible until a retry or edit. Use `validate_ontology` to retry explicitly. Reports stay in memory and are rebuilt on restart. The Docker image includes HermiT. Running the server directly requires the Java runner at the configured image path for validation.
 
 To run the reasoning fixtures against the built image:
 
@@ -79,6 +83,7 @@ The same `change` object works with `preview_ontology_change` and `apply_ontolog
 | `addDisjointWith` | `iri`, `otherIri` | Declare two existing classes disjoint. |
 | `removeDisjointWith` | `iri`, `otherIri` | Remove the explicit declaration in either or both directions. |
 | `defineObjectProperty` | `iri`, `domainIri`, `rangeIri` | Declare a named property with an existing class at each end. |
+| `defineDataProperty` | `iri`, `domainIri`, `datatypeIri` | Declare a typed attribute on an existing class. |
 | `defineAggregate` | `rootIri`, `context`, `name`, `invariants` | Record an aggregate rooted at an existing class. |
 
 For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
@@ -138,6 +143,29 @@ The change adds an `owl:ObjectProperty`, its `rdfs:domain` and `rdfs:range`, and
 The read projection exposes `objectProperties` and `propertyDecisions` when present. Select a blue arrow or its label to inspect the property IRI, reason, domain and range. The arrow shows the declared domain and range. It makes no claim that any individual orders exist. Class details list incoming and outgoing properties.
 
 The canvas supports explicitly declared object properties with one named domain and one named range. External definitions with missing, multiple or anonymous endpoints stay in Turtle and produce coverage warnings. Multiple domains or ranges have intersection semantics, so drawing independent arrows for them could be misleading.
+
+### Data properties
+
+Use `defineDataProperty` with a fresh property IRI, an existing class IRI and a full datatype IRI. For example, preview this request after reading the current revision.
+
+```json
+{
+  "expectedRevision": "<current SHA-256>",
+  "reason": "The catalog lists the selling price of each product.",
+  "change": {
+    "kind": "defineDataProperty",
+    "iri": "https://example.com/store#price",
+    "domainIri": "https://example.com/store#Product",
+    "datatypeIri": "http://www.w3.org/2001/XMLSchema#decimal"
+  }
+}
+```
+
+The supported XML Schema datatypes are `string`, `integer`, `decimal`, `boolean` and `dateTime`. Each uses the namespace `http://www.w3.org/2001/XMLSchema#`. Apply writes an `owl:DatatypeProperty` declaration, `rdfs:domain`, `rdfs:range` and a `urn:lattice:propertyReason` annotation to the same Turtle file.
+
+The read projection lists these declarations in `dataProperties` and their reasons in `propertyDecisions`. Class cards show up to five directly declared attributes. Select a row to inspect its full IRI, datatype, reason and domain. The class inspector lists every attribute. Unsupported datatypes and ambiguous definitions produce coverage warnings and remain in the file.
+
+With that declaration, a price of `19.99` is compatible with the decimal range. Asserting `:book42 :price "expensive" .` makes the ontology inconsistent. The declaration alone allows a product without a recorded price and places no limit on how many prices a product can have.
 
 ### Aggregate decisions
 
@@ -204,7 +232,7 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
 | `src/application/` | Read, validate, preview and apply use cases, outbound ports, revision checks and shared RDF mapping. |
-| `src/domain/` | Class and object property identity, asserted relationships, aggregate boundaries and invariants. |
+| `src/domain/` | Class and property identity, asserted relationships, aggregate boundaries and invariants. |
 | `src/infrastructure/filesystem/` | Read exact bytes, hash before decoding UTF-8, and save under a revision lock. |
 | `src/infrastructure/hermit/` | Bounded Java subprocess adapter. The flat `runner/` directory holds its Maven manifest and Java entry point. |
 | `src/infrastructure/turtle/` | Parse Turtle and serialize new assertions through N3. |
@@ -226,4 +254,4 @@ const result = await new ReadOntology({
 
 The [UseCase base class](src/application/execution/use-case.ts) validates the input before calling the operation's handler. A schema mismatch returns a failed `Result` with code `INVALID_USE_CASE_INPUT`. Expected repository and syntax failures also travel in `Result.error`. Each [LatticeError](src/domain/errors.ts) serializes to a stable code and public message. An unexpected exception rejects the read with `READ_ONTOLOGY_FAILED` and retains its cause for diagnostics.
 
-The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes, explicit subclass and disjointness relationships, and named object properties with a single named domain and range. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
+The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes, explicit subclass and disjointness relationships, and object and data properties with one named domain and a supported range. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
