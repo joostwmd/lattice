@@ -1,7 +1,7 @@
 import { LatticeError } from "../errors.js";
 import type { AssertedRelationships } from "./asserted-relationships.js";
 import type { ConceptIri } from "./concept-iri.js";
-import type { ObjectProperty, PropertyDecision } from "./object-property.js";
+import { supportedDatatypes, type DataProperty, type ObjectProperty, type PropertyDecision } from "./property.js";
 
 export interface AggregateDefinition {
   readonly context: string;
@@ -32,6 +32,7 @@ export type RelationshipDecision = RelationshipChange & { readonly reason: strin
 export interface OntologyState extends AssertedRelationships {
   readonly classes: readonly ConceptIri[];
   readonly objectProperties?: readonly ObjectProperty[] | undefined;
+  readonly dataProperties?: readonly DataProperty[] | undefined;
   readonly propertyDecisions?: readonly PropertyDecision[] | undefined;
   readonly aggregates?: readonly Aggregate[] | undefined;
   readonly classDecisions?: readonly ClassDecision[] | undefined;
@@ -45,6 +46,7 @@ export type OntologyChange =
   | { readonly kind: "removeSubclassOf"; readonly iri: ConceptIri; readonly parentIri: ConceptIri }
   | RelationshipChange
   | ({ readonly kind: "defineObjectProperty" } & ObjectProperty)
+  | ({ readonly kind: "defineDataProperty" } & DataProperty)
   | ({ readonly kind: "defineAggregate" } & AggregateDefinition);
 
 function disjointKey({ iri, otherIri }: { readonly iri: ConceptIri; readonly otherIri: ConceptIri }) {
@@ -53,7 +55,7 @@ function disjointKey({ iri, otherIri }: { readonly iri: ConceptIri; readonly oth
 
 export class Ontology {
   private readonly classes: Set<ConceptIri>;
-  private readonly objectProperties = new Map<ConceptIri, ObjectProperty>();
+  private readonly propertyIris = new Set<ConceptIri>();
   private readonly subclasses: Set<string>;
   private readonly disjoint: Set<string>;
   private readonly names = new Set<string>();
@@ -65,7 +67,8 @@ export class Ontology {
     this.classes = new Set(classes);
     this.subclasses = new Set(subclassEdges.map(({ child, parent }) => JSON.stringify([child, parent])));
     this.disjoint = new Set(disjointPairs.map(([iri, otherIri]) => disjointKey({ iri, otherIri })));
-    for (const property of state.objectProperties ?? []) this.registerObjectProperty(property);
+    for (const property of state.objectProperties ?? []) this.registerProperty(property);
+    for (const property of state.dataProperties ?? []) this.registerProperty(property);
     for (const decision of [...classDecisions, ...subclassRemovals, ...relationshipDecisions]) {
       if (!this.classes.has(decision.iri)) throw new LatticeError({ code: "INVALID_DESIGN" });
     }
@@ -90,13 +93,18 @@ export class Ontology {
   }
 
   private requireUnusedIri({ iri }: { readonly iri: ConceptIri }) {
-    if (this.classes.has(iri) || this.objectProperties.has(iri)) throw new LatticeError({ code: "IRI_IN_USE" });
+    if (this.classes.has(iri) || this.propertyIris.has(iri)) throw new LatticeError({ code: "IRI_IN_USE" });
   }
 
-  private registerObjectProperty({ iri, domainIri, rangeIri }: ObjectProperty) {
-    this.requireUnusedIri({ iri });
-    if (!this.classes.has(domainIri) || !this.classes.has(rangeIri)) throw new LatticeError({ code: "UNKNOWN_CLASS" });
-    this.objectProperties.set(iri, { iri, domainIri, rangeIri });
+  private registerProperty(property: ObjectProperty | DataProperty) {
+    this.requireUnusedIri(property);
+    if (!this.classes.has(property.domainIri) || ("rangeIri" in property && !this.classes.has(property.rangeIri))) {
+      throw new LatticeError({ code: "UNKNOWN_CLASS" });
+    }
+    if ("datatypeIri" in property && !supportedDatatypes.includes(property.datatypeIri)) {
+      throw new LatticeError({ code: "UNSUPPORTED_DATATYPE" });
+    }
+    this.propertyIris.add(property.iri);
   }
 
   private registerClass({ iri, parentIri }: { readonly iri: ConceptIri; readonly parentIri?: ConceptIri }) {
@@ -119,7 +127,8 @@ export class Ontology {
       case "defineAggregate":
         return this.registerAggregate(change);
       case "defineObjectProperty":
-        return this.registerObjectProperty(change);
+      case "defineDataProperty":
+        return this.registerProperty(change);
       case "addClass":
       case "addSubclass":
         return this.registerClass(change);

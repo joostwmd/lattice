@@ -87,12 +87,36 @@ test("missing, multiple or anonymous endpoints never produce a partial object pr
   }
 });
 
-test("untyped and datatype properties never turn a literal datatype into a class", () => {
-  const datatype = { kind: "iri", value: "http://www.w3.org/2001/XMLSchema#string" };
-  for (const declarations of [[], [{ ...declaration, object: { kind: "iri", value: owl + "DatatypeProperty" } }]]) {
-    const { projection, coverageWarnings } = projectOntology({ statements: [domain, { ...range, object: datatype }, ...declarations] });
+const dataDeclaration = { ...declaration, object: { kind: "iri", value: owl + "DatatypeProperty" } };
+const xsd = "http://www.w3.org/2001/XMLSchema#";
+const dataRange = { ...range, object: { kind: "iri", value: xsd + "string" } };
+
+test("declared data properties use literal ranges without introducing datatype classes", () => {
+  for (const type of ["string", "integer", "decimal", "boolean", "dateTime"]) {
+    const datatypeIri = xsd + type;
+    const field = { ...range, object: { kind: "iri", value: datatypeIri } };
+    const statements = [field, domain, dataDeclaration, dataDeclaration, domain, field];
+    expect(projectOntology({ statements })).toEqual({
+      projection: { classes: [ebook.value], subclassEdges: [], disjointPairs: [],
+        dataProperties: [{ iri: relation.value, domainIri: ebook.value, datatypeIri }] },
+      coverageWarnings: [],
+    });
+  }
+});
+
+test("ambiguous or unsupported properties are omitted with a coverage warning", () => {
+  for (const statements of [
+    [domain, dataRange], [domain, dataRange, declaration], [dataDeclaration, domain], [dataDeclaration, dataRange],
+    [dataDeclaration, domain, range], [dataDeclaration, domain, dataRange, declaration],
+    [dataDeclaration, domain, dataRange, { ...domain, object: digital }],
+    [dataDeclaration, domain, dataRange, { ...dataRange, object: { kind: "iri", value: xsd + "integer" } }],
+    [dataDeclaration, domain, { ...dataRange, object: { kind: "blank", value: "b0" } }],
+    [dataDeclaration, domain, { ...dataRange, object: { kind: "iri", value: xsd + "unsupported" } }],
+  ]) {
+    const { projection, coverageWarnings } = projectOntology({ statements });
+    expect(projection.dataProperties ?? []).toEqual([]);
     expect(projection.objectProperties ?? []).toEqual([]);
-    expect(projection.classes).not.toContain(datatype.value);
+    expect(projection.classes).toEqual([]);
     expect(coverageWarnings.length).toBeGreaterThan(0);
   }
 });

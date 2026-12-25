@@ -1,6 +1,6 @@
 import type { RdfStatement } from "../ports/turtle-parser.js";
 import { isDesignAnnotation, readAnnotations } from "./annotations.js";
-import { readObjectProperties } from "./object-property-mapper.js";
+import { readProperties } from "./property-mapper.js";
 import { owl, rdfType, rdfs } from "./rdf-vocabulary.js";
 
 type RelationIndex = Map<string, Set<string>>;
@@ -55,11 +55,12 @@ export function projectOntology({ statements }: { readonly statements: readonly 
     remaining.push(statement);
   }
 
-  const { objectProperties, warnings, consumed } = readObjectProperties({ statements: remaining, classes });
+  const { objectProperties, dataProperties, warnings, consumed } = readProperties({ statements: remaining, classes });
   for (const { domainIri, rangeIri } of objectProperties) {
     classes.add(domainIri);
     classes.add(rangeIri);
   }
+  for (const { domainIri } of dataProperties) classes.add(domainIri);
   const omittedPredicates = new Set(remaining.filter(statement => !consumed.has(statement)).map(item => item.predicate));
   const predicateWarnings = [...omittedPredicates].sort().map(predicate =>
     `Some statements with predicate <${predicate}> are outside the supported projection.`
@@ -68,6 +69,7 @@ export function projectOntology({ statements }: { readonly statements: readonly 
     projection: {
       ...readAnnotations({ statements }),
       ...(objectProperties.length ? { objectProperties } : {}),
+      ...(dataProperties.length ? { dataProperties } : {}),
       classes: [...classes].sort(),
       subclassEdges: orderedPairs({ index: subclasses }).map(([child, parent]) => ({ child, parent })),
       disjointPairs: orderedPairs({ index: disjoint }),

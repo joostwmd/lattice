@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
-import type { ObjectProperty } from "../../../domain/ontology/object-property.js";
+import type { ObjectProperty } from "../../../domain/ontology/property.js";
 import { ValidationPanel } from "./validation-panel";
 import { DomainDesign } from "./domain-design";
 import { useState } from "react";

@@ -19,6 +19,7 @@ const messages = {
   SAVE_FAILED: "The ontology could not be saved. Check directory permissions and reread the model.",
   IRI_IN_USE: "The proposed IRI is already in use or reserved. Choose a new IRI.",
   UNKNOWN_CLASS: "The referenced class is missing. Read the model and use an existing class IRI.",
+  UNSUPPORTED_DATATYPE: "Choose a supported XML Schema datatype for this property.",
   DUPLICATE_AGGREGATE: "This bounded context already has an aggregate with that name or root.",
   INVALID_DESIGN: "Check the Lattice annotations, aggregate roots and invariants in ontology.ttl.",
   CHANGE_REJECTED: "The candidate failed validation. Review the findings before proposing a change.",

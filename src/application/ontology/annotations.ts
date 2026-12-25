@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { LatticeError } from "../../domain/errors.js";
-import type { PropertyDecision } from "../../domain/ontology/object-property.js";
+import type { PropertyDecision } from "../../domain/ontology/property.js";
 import type { Aggregate, ClassDecision, OntologyChange, RelationshipDecision, SubclassRemoval } from "../../domain/ontology/ontology.js";
 import type { Assertion, RdfStatement } from "../ports/turtle-parser.js";
-import { objectPropertyAssertions } from "./object-property-mapper.js";
+import { propertyAssertions } from "./property-mapper.js";
 import { owl, rdfType, rdfs } from "./rdf-vocabulary.js";
 
 const reasonProperty = "urn:lattice:changeReason";
@@ -14,6 +14,7 @@ const relationshipProperty = "urn:lattice:relationshipDecision";
 const annotationProperties = {
   addClass: reasonProperty,
   defineObjectProperty: propertyReason,
+  defineDataProperty: propertyReason,
   addSubclass: reasonProperty,
   addSubclassOf: relationshipProperty,
   removeSubclassOf: removalProperty,
@@ -104,8 +105,8 @@ export function changeAssertions({ statements, change, reason }: {
     return assertions;
   }
   const subject = change.iri;
-  if (change.kind === "defineObjectProperty") {
-    assertions.push(...objectPropertyAssertions(change));
+  if (change.kind === "defineObjectProperty" || change.kind === "defineDataProperty") {
+    assertions.push(...propertyAssertions(change));
   }
   if (change.kind === "addClass" || change.kind === "addSubclass") {
     assertions.push({ subject, predicate: rdfType, object: { kind: "iri", value: owl + "Class" } });
