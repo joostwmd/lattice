@@ -45,6 +45,14 @@ To run the reasoning fixtures against the built image:
 bun tests/infrastructure/hermit/docker-check.ts lattice:dev
 ```
 
+### Inspect inferences
+
+Turn on **Inferred** above the graph to see HermiT's conclusions as dashed purple links. Hide **Asserted** to isolate the inferred relationships. The inspector lists the conclusions for the model or current selection, including facts about individuals. For the clean store, Ebook is a subclass of Product via DigitalProduct. It is also disjoint with PhysicalProduct.
+
+The same Java process extracts consequences after checking consistency. The browser switches layers locally. The server caches the report by saved revision in memory. The MCP `read_ontology` result includes a `report` when one has completed for that exact revision. `validation: "not-run"` refers to the read operation itself. The canvas receives the report in `latestValidation`. Preview reports belong to the candidate only. No inferred fact is written to Turtle.
+
+Look under `report.inferences` for `subclassEdges`, `equivalentPairs`, `disjointPairs`, `individualTypes` and `objectAssertions`. The runner omits explicit facts, built-in classes and impossible classes. A failed profile or consistency check skips extraction. Extraction stops at 512 entries, 128 KiB of entries or 4,096 reasoner queries. When `truncated` is true the result is partial. The existing process timeout and output limit still apply.
+
 ### Connect a coding agent
 
 For Codex, point the project’s MCP entry at the dedicated listener. Replace any previous entry that pointed at port 4310 or used a bearer token. Use distinct names and ports for simultaneous projects.
@@ -84,6 +92,9 @@ The same `change` object works with `preview_ontology_change` and `apply_ontolog
 | `removeDisjointWith` | `iri`, `otherIri` | Remove the explicit declaration in either or both directions. |
 | `defineObjectProperty` | `iri`, `domainIri`, `rangeIri` | Declare a named property with an existing class at each end. |
 | `defineDataProperty` | `iri`, `domainIri`, `datatypeIri` | Declare a typed attribute on an existing class. |
+| `addRestriction` | `iri`, `propertyIri`, `restriction`, optional `equivalent` | Constrain a class or define it by a property restriction. |
+| `addInverseOf` | `iri`, `inverseIri` | Link two declared object properties in opposite directions. |
+| `defineClassExpression` | `iri`, `operator`, `memberIris` | Define a class as a union or intersection of named classes. |
 | `defineAggregate` | `rootIri`, `context`, `name`, `invariants` | Record an aggregate rooted at an existing class. |
 
 For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
@@ -166,6 +177,52 @@ The supported XML Schema datatypes are `string`, `integer`, `decimal`, `boolean`
 The read projection lists these declarations in `dataProperties` and their reasons in `propertyDecisions`. Class cards show up to five directly declared attributes. Select a row to inspect its full IRI, datatype, reason and domain. The class inspector lists every attribute. Unsupported datatypes and ambiguous definitions produce coverage warnings and remain in the file.
 
 With that declaration, a price of `19.99` is compatible with the decimal range. Asserting `:book42 :price "expensive" .` makes the ontology inconsistent. The declaration alone allows a product without a recorded price and places no limit on how many prices a product can have.
+
+### Cardinality and logical restrictions
+
+Create the classes and properties first. Use the same revision, preview, reason and apply workflow. For example, once Order, OrderLine and the object property contains exist, preview the following.
+
+```json
+{
+  "expectedRevision": "<current SHA-256>",
+  "reason": "An order includes at least one line.",
+  "change": {
+    "kind": "addRestriction",
+    "iri": "https://example.com/store#Order",
+    "propertyIri": "https://example.com/store#contains",
+    "restriction": { "kind": "min", "count": 1 }
+  }
+}
+```
+
+| Restriction kind | Fields | Meaning |
+|---|---|---|
+| `min`, `max`, `exact` | `count` from 0 to 2,147,483,647, optional `targetIri` | Count distinct values. A target limits the count to values of the specified type. |
+| `someValuesFrom` | `targetIri` | At least one value belongs to this type. |
+| `allValuesFrom` | `targetIri` | Any values that exist must belong to this type. Zero values are allowed. |
+| `hasValue` | `value` | A specific value must occur. Other values may also occur. |
+
+For an object property, use an existing class as the target and an individual such as `{"kind":"iri","value":"https://example.com/store#alice"}` for a fixed value. For a data property, use a supported XSD datatype as the target and a typed value such as `{"kind":"literal","value":"0.00","datatypeIri":"http://www.w3.org/2001/XMLSchema#decimal"}`.
+
+By default a restriction is necessary for membership in the class. Setting `equivalent: true` on the change also makes it sufficient. For example, define FreeProduct by a price of zero to infer membership from the price. OWL allows unknown values. A missing line in a record alone cannot contradict a minimum of one. A maximum of zero on the same property makes Order impossible, so Lattice blocks that change.
+
+Use `defineClassExpression` with `operator` set to `intersectionOf` or `unionOf` and 2–128 distinct existing class IRIs in `memberIris`. For example, FreeEbook can be defined as the intersection of FreeProduct and Ebook. A union permits overlap unless other axioms prohibit it.
+
+### Inverse properties
+
+Declare both object properties first. If Customer places Order and Order placedBy Customer, use the following change.
+
+```json
+{
+  "kind": "addInverseOf",
+  "iri": "https://example.com/store#places",
+  "inverseIri": "https://example.com/store#placedBy"
+}
+```
+
+Given `:alice :places :order1 .`, HermiT can now infer `:order1 :placedBy :alice .` Select the inverse rule in the property inspector to navigate to the other property.
+
+These changes append standard OWL axioms and a `urn:lattice:ruleDecision` annotation preserving the reason. Reads expose `projection.rules` and `projection.ruleDecisions`. The supported editor handles one restriction or one flat named-class expression at a time. Unrecognized structures remain in the file with coverage warnings. Editing or removing these rules directly through MCP is outside this slice.
 
 ### Aggregate decisions
 
