@@ -30,10 +30,17 @@ export interface TurtleParser {
   parse(input: { readonly document: string }): Result<readonly RdfStatement[], ParseError>;
 }
 
+export type AssertionTerm = NamedNode
+  | { readonly kind: "literal"; readonly value: string; readonly datatype?: string }
+  | { readonly kind: "list"; readonly items: readonly string[] };
+
 export interface Assertion {
   readonly subject: string;
   readonly predicate: string;
-  readonly object: NamedNode | { readonly kind: "literal"; readonly value: string };
+  readonly object: AssertionTerm | {
+    readonly kind: "blank";
+    readonly fields: readonly { readonly predicate: string; readonly object: AssertionTerm }[];
+  };
 }
 
 export interface NamedAssertion extends Assertion {
