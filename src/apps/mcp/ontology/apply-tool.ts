@@ -13,7 +13,7 @@ export function registerApplyTool({ server, project, apply }: {
   readonly apply: RunChange;
 }) {
   server.registerTool("apply_ontology_change", {
-    description: "Save an approved class, subclass, disjointness, object property, data property or aggregate change. Pass the preview's candidateRevision as expectedCandidateRevision to save only the reviewed change. Rechecks the revision and validates before saving.",
+    description: "Save an approved class, subclass, disjointness, object property, data property, restriction, class expression, inverse property or aggregate change. Pass the preview's candidateRevision as expectedCandidateRevision to save only the reviewed change. Rechecks the revision and validates before saving.",
     inputSchema: applyOntologyChangeCommandSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, command => toolResult({

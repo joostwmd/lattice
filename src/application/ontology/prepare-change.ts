@@ -5,7 +5,8 @@ import type { LoadError, OntologyRepository, OntologySnapshot } from "../ports/o
 import { maxValidationBytes, type OntologyValidator, type ValidationReport, type ValidatorError } from "../ports/ontology-validator.js";
 import type { Assertion, NamedAssertion, ParseError, RdfStatement, TurtleParser, TurtleWriter } from "../ports/turtle-parser.js";
 import { changeAssertions } from "./annotations.js";
-import { owl, rdfs } from "./rdf-vocabulary.js";
+import { xsd } from "../../domain/ontology/property.js";
+import { owl, rdf, rdfs } from "./rdf-vocabulary.js";
 import type { ChangeProposal } from "./change-proposal.js";
 import { projectOntology } from "./project-ontology.js";
 
@@ -17,6 +18,7 @@ export interface PreparationDependencies {
 }
 
 const editErrors = [
+  "UNKNOWN_PROPERTY", "INVALID_INVERSE", "INVALID_EXPRESSION", "INVALID_RESTRICTION", "RULE_ALREADY_ASSERTED",
   "IRI_IN_USE", "UNKNOWN_CLASS", "UNSUPPORTED_DATATYPE", "DUPLICATE_AGGREGATE", "INVALID_DESIGN", "UNSUPPORTED_EDIT", "SAME_CLASS",
   "SUBCLASS_ALREADY_ASSERTED", "SUBCLASS_NOT_ASSERTED", "DISJOINT_ALREADY_ASSERTED", "DISJOINT_NOT_ASSERTED",
 ] as const satisfies readonly LatticeErrorCode[];
@@ -36,7 +38,7 @@ interface Candidate extends OntologySnapshot {
 }
 
 const reservedNamespaces = [
-  "urn:lattice:", owl, rdfs, "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "http://www.w3.org/2001/XMLSchema#",
+  "urn:lattice:", owl, rdfs, rdf, xsd,
 ];
 
 function checkNewIri({ iri, statements }: { readonly iri: string; readonly statements: readonly RdfStatement[] }) {

@@ -312,6 +312,76 @@ test("a crashed automatic check stays failed until an explicit validation retrie
   expect(calls).toBe(2);
 });
 
+test("MCP rules round trip via Turtle, reuse the exact preview and expose the saved inferences only", async () => {
+  const project = fixture();
+  const source = store + `
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+:related a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product .
+:back a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product .
+:price a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:decimal .
+# keep all preceding bytes and comments
+`;
+  writeFileSync(project.file, source);
+  const inferences = { subclassEdges: [{ child: ebook, parent: product }], disjointPairs: [[ebook, physical]],
+    equivalentPairs: [], individualTypes: [], objectAssertions: [], truncated: false };
+  const validator = { async check() { return { ok: true, value: { ...passed, inferences } }; } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const send = ({ name, args = {} }) => client.callTool({ name, arguments: args });
+  const read = async () => (await send({ name: "read_ontology" })).structuredContent;
+  const related = ns + "related", price = ns + "price", decimal = "http://www.w3.org/2001/XMLSchema#decimal";
+  const inverse = { kind: "addInverseOf", iri: related, inverseIri: ns + "back" };
+  const restrict = ({ restriction, propertyIri = related }) => ({ kind: "addRestriction", iri: ebook, propertyIri, restriction });
+  const rules = [
+    inverse,
+    restrict({ restriction: { kind: "min", count: 1 } }),
+    restrict({ restriction: { kind: "max", count: 2, targetIri: digital } }),
+    restrict({ restriction: { kind: "exact", count: 1, targetIri: decimal }, propertyIri: price }),
+    restrict({ restriction: { kind: "someValuesFrom", targetIri: digital } }),
+    restrict({ restriction: { kind: "allValuesFrom", targetIri: decimal }, propertyIri: price }),
+    restrict({ restriction: { kind: "hasValue", value: { kind: "iri", value: ns + "book" } } }),
+    { ...restrict({ restriction: { kind: "hasValue", value: { kind: "literal", value: "0.00", datatypeIri: decimal } }, propertyIri: price }), equivalent: true },
+    { kind: "defineClassExpression", iri: product, operator: "unionOf", memberIris: [digital, physical] },
+    { kind: "defineClassExpression", iri: ebook, operator: "intersectionOf", memberIris: [product, digital] },
+  ];
+  for (const change of rules) {
+    const before = await read();
+    const bytes = readFileSync(project.file, "utf8");
+    const args = { expectedRevision: before.revision, change, reason };
+    const preview = await send({ name: "preview_ontology_change", args });
+    expect(preview.isError).toBe(false);
+    expect(await read()).toEqual(before);
+    expect(readFileSync(project.file, "utf8")).toBe(bytes);
+    const expectedCandidateRevision = preview.structuredContent.candidateRevision;
+    const applied = await send({ name: "apply_ontology_change", args: { ...args, expectedCandidateRevision } });
+    expect(applied.structuredContent.revision).toBe(expectedCandidateRevision);
+    const after = await read();
+    expect(after.projection.rules).toContainEqual(change);
+    expect(after.projection.ruleDecisions).toContainEqual({ rule: change, reason });
+    expect(after.coverageWarnings).toEqual([]);
+    expect(after.report.inferences).toEqual(inferences);
+    const model = await (await fetch(url + "/api/model")).json();
+    expect(after.report).toEqual(model.latestValidation.report);
+    expect(after.projection).toEqual(model.projection);
+    expect(readFileSync(project.file, "utf8").startsWith(bytes)).toBe(true);
+  }
+  const expectedRevision = (await read()).revision;
+  const saved = readFileSync(project.file, "utf8");
+  for (const change of [
+    { ...inverse, iri: inverse.inverseIri, inverseIri: related }, { ...inverse, inverseIri: price }, { ...inverse, inverseIri: related },
+    rules[1], { ...rules[8], memberIris: [physical, digital] }, { ...rules[1], propertyIri: ns + "missing" },
+    restrict({ restriction: { kind: "min", count: -1 } }), restrict({ restriction: { kind: "exact", count: 1.5 } }),
+    restrict({ restriction: { kind: "someValuesFrom", targetIri: decimal } }),
+    restrict({ restriction: { kind: "allValuesFrom", targetIri: product }, propertyIri: price }),
+    { ...rules[8], memberIris: [digital, digital] },
+  ]) {
+    expect((await send({ name: "apply_ontology_change", args: { change, reason, expectedRevision } })).isError).toBe(true);
+    expect(readFileSync(project.file, "utf8")).toBe(saved);
+  }
+  writeFileSync(project.file, saved + "\n# new revision");
+  expect((await read()).report).toBeUndefined();
+});
+
 test("MCP builds the store from empty Turtle, previews each edit and can remove a reversed disjoint pair", async () => {
   const project = fixture();
   writeFileSync(project.file, "");
