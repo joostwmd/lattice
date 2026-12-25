@@ -1,3 +1,6 @@
+import type { RuleDecision } from "../../domain/ontology/rule.js";
+import { ruleSchema } from "./rule-schema.js";
+import { ruleAssertion } from "./rule-mapper.js";
 import { z } from "zod";
 import { LatticeError } from "../../domain/errors.js";
 import type { PropertyDecision } from "../../domain/ontology/property.js";
@@ -11,7 +14,11 @@ const propertyReason = "urn:lattice:propertyReason";
 const aggregateProperty = "urn:lattice:aggregate";
 const removalProperty = "urn:lattice:removedSubclassOf";
 const relationshipProperty = "urn:lattice:relationshipDecision";
+const ruleProperty = "urn:lattice:ruleDecision";
 const annotationProperties = {
+  addInverseOf: ruleProperty,
+  addRestriction: ruleProperty,
+  defineClassExpression: ruleProperty,
   addClass: reasonProperty,
   defineObjectProperty: propertyReason,
   defineDataProperty: propertyReason,
@@ -35,6 +42,7 @@ export const aggregateFields = {
 const definition = z.strictObject({ ...aggregateFields, reason: reasonSchema });
 export const aggregateSchema = definition.extend({ rootIri: z.string() });
 export const decisionSchema = z.strictObject({ iri: z.string(), reason: reasonSchema });
+export const ruleDecisionSchema = z.strictObject({ rule: ruleSchema, reason: reasonSchema });
 const reference = z.string().regex(/^[A-Za-z][A-Za-z0-9+.-]*:/);
 const removal = z.strictObject({ parentIri: reference, reason: reasonSchema });
 export const removalSchema = removal.extend({ iri: z.string() });
@@ -54,6 +62,7 @@ export function isDeclaration({ subject, predicate, object }: RdfStatement) {
 
 export function readAnnotations({ statements }: { readonly statements: readonly RdfStatement[] }) {
   const aggregates: Aggregate[] = [];
+  const ruleDecisions: RuleDecision[] = [];
   const classDecisions: ClassDecision[] = [];
   const propertyDecisions: PropertyDecision[] = [];
   const subclassRemovals: SubclassRemoval[] = [];
@@ -67,6 +76,10 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
       if (predicate === reasonProperty || predicate === propertyReason) {
         const decisions = predicate === reasonProperty ? classDecisions : propertyDecisions;
         decisions.push({ iri: subject.value, reason: reasonSchema.parse(object.value) });
+      } else if (predicate === ruleProperty) {
+        const { rule, reason } = ruleDecisionSchema.parse(JSON.parse(object.value));
+        if (rule.iri !== subject.value) throw new LatticeError({ code: "INVALID_DESIGN" });
+        ruleDecisions.push({ rule, reason });
       } else if (predicate === removalProperty) {
         subclassRemovals.push({ iri: subject.value, ...removal.parse(JSON.parse(object.value)) });
       } else if (predicate === relationshipProperty) {
@@ -80,6 +93,7 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
     }
   }
   return {
+    ...(ruleDecisions.length ? { ruleDecisions } : {}),
     ...(aggregates.length ? { aggregates } : {}),
     ...(classDecisions.length ? { classDecisions } : {}),
     ...(propertyDecisions.length ? { propertyDecisions } : {}),
@@ -97,6 +111,12 @@ export function changeAssertions({ statements, change, reason }: {
   const property = annotationProperties[change.kind];
   if (!statements.some(statement => statement.subject.value === property && isDeclaration(statement))) {
     assertions.push({ subject: property, predicate: rdfType, object: { kind: "iri", value: annotationType } });
+  }
+  if (change.kind === "addRestriction" || change.kind === "defineClassExpression" || change.kind === "addInverseOf") {
+    assertions.push(ruleAssertion({ rule: change, statements }));
+    const value = JSON.stringify({ rule: change, reason });
+    assertions.push({ subject: change.iri, predicate: property, object: { kind: "literal", value } });
+    return assertions;
   }
   if (change.kind === "defineAggregate") {
     const { context, name, invariants, rootIri } = change;

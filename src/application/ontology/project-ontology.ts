@@ -1,3 +1,4 @@
+import { readRules } from "./rule-mapper.js";
 import type { RdfStatement } from "../ports/turtle-parser.js";
 import { isDesignAnnotation, readAnnotations } from "./annotations.js";
 import { readProperties } from "./property-mapper.js";
@@ -26,6 +27,7 @@ function orderedPairs({ index }: { readonly index: RelationIndex }): [string, st
 export function projectOntology({ statements }: { readonly statements: readonly RdfStatement[] }) {
   const classes = new Set<string>();
   const subclasses: RelationIndex = new Map();
+  const equivalents: RelationIndex = new Map();
   const disjoint: RelationIndex = new Map();
   const remaining: RdfStatement[] = [];
 
@@ -38,6 +40,12 @@ export function projectOntology({ statements }: { readonly statements: readonly 
       if (predicate === rdfType && to === owl + "Ontology") continue;
       if (predicate === rdfType && (to === owl + "Class" || to === rdfs + "Class")) {
         classes.add(from);
+        continue;
+      }
+      if (predicate === owl + "equivalentClass") {
+        classes.add(from);
+        classes.add(to);
+        addRelation({ index: equivalents, from: from <= to ? from : to, to: from <= to ? to : from });
         continue;
       }
       if (predicate === rdfs + "subClassOf" || predicate === owl + "disjointWith") {
@@ -61,6 +69,8 @@ export function projectOntology({ statements }: { readonly statements: readonly 
     classes.add(rangeIri);
   }
   for (const { domainIri } of dataProperties) classes.add(domainIri);
+  const properties = new Map([...objectProperties, ...dataProperties].map(p => [p.iri, p]));
+  const rules = readRules({ statements: remaining, classes, properties, consumed });
   const omittedPredicates = new Set(remaining.filter(statement => !consumed.has(statement)).map(item => item.predicate));
   const predicateWarnings = [...omittedPredicates].sort().map(predicate =>
     `Some statements with predicate <${predicate}> are outside the supported projection.`
@@ -68,6 +78,8 @@ export function projectOntology({ statements }: { readonly statements: readonly 
   return {
     projection: {
       ...readAnnotations({ statements }),
+      ...(rules.length ? { rules } : {}),
+      ...(equivalents.size ? { equivalentPairs: orderedPairs({ index: equivalents }) } : {}),
       ...(objectProperties.length ? { objectProperties } : {}),
       ...(dataProperties.length ? { dataProperties } : {}),
       classes: [...classes].sort(),

@@ -1,3 +1,4 @@
+import { N3TurtleParser } from "../../../../src/infrastructure/turtle/n3-turtle-parser.ts";
 import { expect, test } from "bun:test";
 import { projectOntology } from "../../../../src/application/ontology/project-ontology.ts";
 
@@ -119,4 +120,34 @@ test("ambiguous or unsupported properties are omitted with a coverage warning", 
     expect(projection.classes).toEqual([]);
     expect(coverageWarnings.length).toBeGreaterThan(0);
   }
+});
+
+test("hand-written Turtle recognizes supported rules, deduplicates inverses and reports malformed expressions", () => {
+  const document = `
+    @prefix : <https://example.com/store#> .
+    @prefix owl: <http://www.w3.org/2002/07/owl#> .
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    :Product a owl:Class .
+    :DigitalProduct a owl:Class ; owl:equivalentClass :Download .
+    :Ebook a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :references ;
+      owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass :DigitalProduct ] .
+    :references a owl:ObjectProperty ; rdfs:domain :Ebook ; rdfs:range :Product ; owl:inverseOf :back .
+    :back a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Ebook ; owl:inverseOf :references .
+    :Ebook rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :back ;
+      owl:someValuesFrom :Product ; owl:allValuesFrom :Product ] .
+    :Ebook owl:equivalentClass [ owl:intersectionOf _:loop ] .
+    _:loop rdf:first :Product ; rdf:rest _:loop .
+  `;
+  const parsed = new N3TurtleParser().parse({ document });
+  expect(parsed.ok).toBe(true);
+  const { projection, coverageWarnings } = projectOntology({ statements: parsed.value });
+  expect(projection.rules).toHaveLength(2);
+  expect(projection.rules).toContainEqual({ kind: "addRestriction", iri: ebook.value, propertyIri: relation.value,
+    restriction: { kind: "min", count: 1, targetIri: digital.value } });
+  expect(projection.equivalentPairs).toEqual([[digital.value, store + "#Download"]]);
+  expect(coverageWarnings.join(" ")).toContain("intersectionOf");
+  expect(coverageWarnings.join(" ")).toContain("someValuesFrom");
+  expect(coverageWarnings.join(" ")).not.toContain("minQualifiedCardinality");
 });

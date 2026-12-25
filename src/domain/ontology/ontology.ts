@@ -1,3 +1,4 @@
+import { checkRule, ruleKey, type Rule, type RuleDecision } from "./rule.js";
 import { LatticeError } from "../errors.js";
 import type { AssertedRelationships } from "./asserted-relationships.js";
 import type { ConceptIri } from "./concept-iri.js";
@@ -33,6 +34,9 @@ export interface OntologyState extends AssertedRelationships {
   readonly classes: readonly ConceptIri[];
   readonly objectProperties?: readonly ObjectProperty[] | undefined;
   readonly dataProperties?: readonly DataProperty[] | undefined;
+  readonly rules?: readonly Rule[] | undefined;
+  readonly ruleDecisions?: readonly RuleDecision[] | undefined;
+  readonly equivalentPairs?: readonly (readonly [string, string])[] | undefined;
   readonly propertyDecisions?: readonly PropertyDecision[] | undefined;
   readonly aggregates?: readonly Aggregate[] | undefined;
   readonly classDecisions?: readonly ClassDecision[] | undefined;
@@ -44,6 +48,7 @@ export type OntologyChange =
   | { readonly kind: "addClass"; readonly iri: ConceptIri }
   | { readonly kind: "addSubclass"; readonly iri: ConceptIri; readonly parentIri: ConceptIri }
   | { readonly kind: "removeSubclassOf"; readonly iri: ConceptIri; readonly parentIri: ConceptIri }
+  | Rule
   | RelationshipChange
   | ({ readonly kind: "defineObjectProperty" } & ObjectProperty)
   | ({ readonly kind: "defineDataProperty" } & DataProperty)
@@ -55,7 +60,8 @@ function disjointKey({ iri, otherIri }: { readonly iri: ConceptIri; readonly oth
 
 export class Ontology {
   private readonly classes: Set<ConceptIri>;
-  private readonly propertyIris = new Set<ConceptIri>();
+  private readonly properties = new Map<ConceptIri, ObjectProperty | DataProperty>();
+  private readonly rules = new Set<string>();
   private readonly subclasses: Set<string>;
   private readonly disjoint: Set<string>;
   private readonly names = new Set<string>();
@@ -69,6 +75,7 @@ export class Ontology {
     this.disjoint = new Set(disjointPairs.map(([iri, otherIri]) => disjointKey({ iri, otherIri })));
     for (const property of state.objectProperties ?? []) this.registerProperty(property);
     for (const property of state.dataProperties ?? []) this.registerProperty(property);
+    for (const rule of state.rules ?? []) this.registerRule(rule);
     for (const decision of [...classDecisions, ...subclassRemovals, ...relationshipDecisions]) {
       if (!this.classes.has(decision.iri)) throw new LatticeError({ code: "INVALID_DESIGN" });
     }
@@ -93,7 +100,7 @@ export class Ontology {
   }
 
   private requireUnusedIri({ iri }: { readonly iri: ConceptIri }) {
-    if (this.classes.has(iri) || this.propertyIris.has(iri)) throw new LatticeError({ code: "IRI_IN_USE" });
+    if (this.classes.has(iri) || this.properties.has(iri)) throw new LatticeError({ code: "IRI_IN_USE" });
   }
 
   private registerProperty(property: ObjectProperty | DataProperty) {
@@ -104,7 +111,14 @@ export class Ontology {
     if ("datatypeIri" in property && !supportedDatatypes.includes(property.datatypeIri)) {
       throw new LatticeError({ code: "UNSUPPORTED_DATATYPE" });
     }
-    this.propertyIris.add(property.iri);
+    this.properties.set(property.iri, property);
+  }
+
+  private registerRule(rule: Rule) {
+    checkRule({ rule, classes: this.classes, properties: this.properties });
+    const key = ruleKey(rule);
+    if (this.rules.has(key)) throw new LatticeError({ code: "RULE_ALREADY_ASSERTED" });
+    this.rules.add(key);
   }
 
   private registerClass({ iri, parentIri }: { readonly iri: ConceptIri; readonly parentIri?: ConceptIri }) {
@@ -124,6 +138,10 @@ export class Ontology {
   apply({ change, reason }: { readonly change: OntologyChange; readonly reason: string }) {
     if (!reason.trim()) throw new LatticeError({ code: "INVALID_USE_CASE_INPUT" });
     switch (change.kind) {
+      case "addRestriction":
+      case "addInverseOf":
+      case "defineClassExpression":
+        return this.registerRule(change);
       case "defineAggregate":
         return this.registerAggregate(change);
       case "defineObjectProperty":
