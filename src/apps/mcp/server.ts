@@ -8,15 +8,16 @@ import { registerValidateTool, type RunValidation } from "./ontology/validate-to
 
 export interface McpOptions {
   readonly project: string;
+  readonly savedReport: Parameters<typeof registerReadTool>[0]["savedReport"];
   readonly dependencies: ReadOntologyArgs["dependencies"];
   readonly validate: RunValidation;
   readonly preview: RunPreview;
   readonly apply: RunChange;
 }
 
-export function createMcpServer({ project, dependencies, validate, preview, apply }: McpOptions) {
+export function createMcpServer({ project, dependencies, savedReport, validate, preview, apply }: McpOptions) {
   const server = new McpServer({ name: "lattice", version: manifest.version });
-  registerReadTool({ server, project, dependencies });
+  registerReadTool({ server, project, dependencies, savedReport });
   registerValidateTool({ server, project, validate });
   registerPreviewTool({ server, project, preview });
   registerApplyTool({ server, project, apply });

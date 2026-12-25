@@ -67,6 +67,10 @@ export function startListeners(options: ListenerOptions) {
   }
   const tools = createMcpRoutes({
     project, dependencies,
+    savedReport({ revision }) {
+      const check = latestValidation.forRevision({ revision });
+      return check?.state === "completed" ? check.report : undefined;
+    },
     validate: ({ query }) => foreground({ run: () => latestValidation.observe({ result: check(query) }) }),
     preview: ({ query }) => foreground({
       run: () => new PreviewOntologyChange({ query, dependencies: changeDependencies }).execute(),
