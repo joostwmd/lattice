@@ -1,3 +1,4 @@
+import type { Inferences } from "../../../application/ports/ontology-validator.js";
 import { Graph as LayoutGraph, layout, type GraphLabel, type NodeLabel, type EdgeLabel } from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
@@ -11,12 +12,13 @@ const propertyColor = "#346ba1";
 
 export type ClassNode = Node<{
   readonly iri: string;
+  readonly ruleCount: number;
   readonly attributes: readonly DataProperty[];
   readonly selectedAttribute?: string | null;
   readonly impossible?: boolean;
   readonly endpoint?: boolean;
 }, "concept">;
-export type PropertyLabel = Node<{ readonly iri: string; readonly description: string }, "propertyLabel">;
+export type PropertyLabel = Node<{ readonly iri: string; readonly description: string; readonly labelText: string }, "propertyLabel">;
 export type PropertyEdge = Edge<{ readonly iri: string; readonly path: string }, "property">;
 
 function propertyPath({ start, label, loop, reversed }: {
@@ -36,13 +38,17 @@ function propertyPath({ start, label, loop, reversed }: {
   return "M " + points.map(({ x, y }) => `${x} ${y}`).join(" L ");
 }
 
-export function graphElements({ projection }: { readonly projection: OntologyProjection }) {
+export function graphElements({ projection, inferences }: {
+  readonly projection: OntologyProjection;
+  readonly inferences?: Inferences | undefined;
+}) {
   const graph = new LayoutGraph<GraphLabel, NodeLabel, EdgeLabel>({ multigraph: true });
   const properties = projection.objectProperties ?? [];
   const ranksep = projection.dataProperties?.length ? 44 : properties.length ? 60 : 87;
   graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : 100, ranksep, edgesep: 25 });
   graph.setDefaultEdgeLabel(() => ({}));
   const attributes = Map.groupBy(projection.dataProperties ?? [], field => field.domainIri);
+  const rules = Map.groupBy(projection.rules ?? [], rule => rule.iri);
   const ids = new Map<string, string>();
   projection.classes.forEach(iri => {
     const id = encodeURIComponent(iri);
@@ -64,9 +70,32 @@ export function graphElements({ projection }: { readonly projection: OntologyPro
     const v = reversed ? target : source;
     const w = reversed ? source : target;
     const name = encodeURIComponent(iri);
-    const width = Math.min(196, Math.max(72, 24 + iriLabel({ iri }).length * 8));
+    const restrictions = rules.get(domainIri)?.filter(rule => rule.kind === "addRestriction" &&
+      rule.propertyIri === iri && !rule.equivalent && "count" in rule.restriction && !rule.restriction.targetIri);
+    const cardinality = restrictions?.map(rule => {
+      if (rule.kind !== "addRestriction" || !("count" in rule.restriction)) return "";
+      const { count, kind } = rule.restriction;
+      return kind === "min" ? "≥" + count : kind === "max" ? "≤" + count : "=" + count;
+    }).join(" ");
+    const labelText = iriLabel({ iri }) + (cardinality ? "  " + cardinality : "");
+    const width = Math.min(196, Math.max(72, 24 + labelText.length * 8));
     graph.setEdge(v, w, { width, height: 28, labelpos: "c" }, name);
-    return { iri, domainIri, rangeIri, source, target, reversed, v, w, name };
+    return { iri, domainIri, rangeIri, source, target, reversed, v, w, name, labelText };
+  });
+  // Reserve lanes for indirect links and their labels in the same layout.
+  // Visibility changes only filter these paths, preserving the viewer's position.
+  const inferred = [
+    ...(inferences?.subclassEdges.map(({ child, parent }) => ({ from: parent, to: child, kind: "subclass" })) ?? []),
+    ...(inferences?.equivalentPairs.map(([from, to]) => ({ from, to, kind: "equivalent" })) ?? []),
+    ...(inferences?.disjointPairs.map(([from, to]) => ({ from: to, to: from, kind: "disjoint" })) ?? []),
+  ].flatMap(({ from, to, kind }) => {
+    const v = ids.get(from);
+    const w = ids.get(to);
+    if (!v || !w || v === w) return [];
+    const name = ["inferred", kind, v, w].join("|");
+    const label = kind === "subclass" ? "" : kind;
+    graph.setEdge(v, w, { width: label.length * 8, height: label ? 20 : 0, labelpos: "c", weight: 0.1 }, name);
+    return [{ from, to, v, w, name, kind, label }];
   });
   layout(graph);
 
@@ -74,7 +103,7 @@ export function graphElements({ projection }: { readonly projection: OntologyPro
     const id = ids.get(iri)!;
     const { x, y, width, height } = graph.node(id);
     return {
-      id, type: "concept", data: { iri, attributes: attributes.get(iri) ?? [] },
+      id, type: "concept", data: { iri, ruleCount: rules.get(iri)?.length ?? 0, attributes: attributes.get(iri) ?? [] },
       width: width!, height: height!,
       // These nodes have fixed dimensions. Keep React Flow's handle measurements
       // when selection or validation replaces a controlled node.
@@ -111,13 +140,13 @@ export function graphElements({ projection }: { readonly projection: OntologyPro
       ariaLabel: `${left} is disjoint with ${right}`,
     });
   }
-  for (const { iri, domainIri, rangeIri, source, target, reversed, v, w, name } of routes) {
+  for (const { iri, domainIri, rangeIri, source, target, reversed, v, w, name, labelText } of routes) {
     const label = graph.edge(v, w, name);
     const path = propertyPath({ start: graph.node(source), label, loop: source === target, reversed });
     const description = `${iriLabel({ iri })} from ${iriLabel({ iri: domainIri })} to ${iriLabel({ iri: rangeIri })}`;
     // A positioned label participates in fitView, including for self-loops.
     nodes.push({
-      id: `label|${name}`, type: "propertyLabel", data: { iri, description },
+      id: `label|${name}`, type: "propertyLabel", data: { iri, description, labelText },
       width: label.width!, height: label.height!,
       position: { x: label.x! - label.width! / 2, y: label.y! - label.height! / 2 },
     });
@@ -128,6 +157,25 @@ export function graphElements({ projection }: { readonly projection: OntologyPro
       markerEnd: { type: MarkerType.ArrowClosed, color: propertyColor, width: 12, height: 12 },
       style: { stroke: propertyColor, strokeWidth: 2, strokeLinejoin: "round" },
     } satisfies PropertyEdge);
+  }
+  for (const [left, right] of projection.equivalentPairs ?? []) {
+    edges.push({
+      id: "equiv|" + ids.get(left) + "|" + ids.get(right), source: ids.get(left)!, target: ids.get(right)!,
+      sourceHandle: "from-bottom", targetHandle: "to-bottom", type: "smoothstep",
+      label: "≡", ariaLabel: left + " is equivalent to " + right, style: { stroke: subclassColor, strokeWidth: 2 },
+    });
+  }
+  const color = "#7950ae";
+  for (const { from, to, v, w, name, kind, label } of inferred) {
+    const route = graph.edge(v, w, name);
+    const path = propertyPath({ start: graph.node(w), label: route, loop: false, reversed: true });
+    edges.push({
+      id: name, source: w, target: v, type: "inferred", sourceHandle: "from-top", targetHandle: "to-bottom",
+      data: { path, x: route.x, y: route.y }, label,
+      ...(kind === "subclass" ? { markerEnd: { type: MarkerType.ArrowClosed, color, width: 13, height: 13 } } : {}),
+      style: { stroke: color, strokeWidth: 2, strokeDasharray: "7 5", strokeLinejoin: "round" },
+      ariaLabel: "Inferred " + kind + " relationship from " + to + " to " + from,
+    });
   }
   return { nodes, edges };
 }

@@ -5,6 +5,30 @@ const customer = "https://example.com/store#Customer";
 const order = "https://example.com/store#Order";
 const places = { iri: "https://example.com/store#places", domainIri: customer, rangeIri: order };
 
+test("inference paths connect visible named classes without adding inferred edges to the assertion list", () => {
+  const a = "urn:A", b = "urn:B", c = "urn:C", d = "urn:D";
+  const projection = {
+    classes: [a,b,c,d], subclassEdges: [{ child: b, parent: a }, { child: c, parent: b }], disjointPairs: [],
+  };
+  const inferences = {
+    subclassEdges: [{ child: c, parent: a }, { child: c, parent: "urn:Missing" }],
+    disjointPairs: [[c,d]], equivalentPairs: [[b,d]], individualTypes: [], objectAssertions: [], truncated: false,
+  };
+  const { nodes, edges } = graphElements({ projection, inferences });
+  const inferred = edges.filter(e => e.type === "inferred");
+  expect(nodes).toHaveLength(4);
+  expect(inferred).toHaveLength(3);
+  expect(edges).toHaveLength(5);
+  expect(new Set(edges.map(edge => edge.id)).size).toBe(5);
+  expect(inferred[0].source).toBe(encodeURIComponent(c));
+  expect(inferred[0].target).toBe(encodeURIComponent(a));
+  for (const edge of inferred) {
+    expect(edge.data.path).not.toMatch(/NaN|undefined/);
+    expect(edge.style.strokeDasharray).toBeDefined();
+  }
+  expect(graphElements({ projection }).edges).toHaveLength(2);
+});
+
 test("data properties expand the domain card without datatype nodes or extra edges", () => {
   const dataProperties = ["price", "tax"].map(name => ({
     iri: "urn:" + name, domainIri: order, datatypeIri: "http://www.w3.org/2001/XMLSchema#decimal",
