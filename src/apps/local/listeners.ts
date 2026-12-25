@@ -1,13 +1,15 @@
 import { Hono } from "hono";
-import type { OntologyStore } from "../../application/ports/ontology-repository.js";
+import type { OntologyRevisionSource, OntologyStore } from "../../application/ports/ontology-repository.js";
 import type { OntologyValidator } from "../../application/ports/ontology-validator.js";
 import type { TurtleParser, TurtleWriter } from "../../application/ports/turtle-parser.js";
 import { ApplyOntologyChange } from "../../application/use-cases/apply-ontology-change/apply-ontology-change.js";
 import { PreviewOntologyChange } from "../../application/use-cases/preview-ontology-change/preview-ontology-change.js";
+import type { ValidateOntologyQuery } from "../../application/use-cases/validate-ontology/contract.js";
 import { ValidateOntology } from "../../application/use-cases/validate-ontology/validate-ontology.js";
 import { LatestValidation } from "../api/canvas/latest-validation.js";
 import { createApiRoutes } from "../api/routes.js";
 import { createMcpRoutes } from "../mcp/routes.js";
+import { AutomaticValidation } from "./automatic-validation.js";
 
 interface ListenerOptions {
   readonly hostname: string;
@@ -19,6 +21,8 @@ interface ListenerOptions {
   readonly parser: TurtleParser;
   readonly writer: TurtleWriter;
   readonly validator: OntologyValidator;
+  readonly revisionSource?: OntologyRevisionSource;
+  readonly pollIntervalMs?: number;
 }
 
 function isLocalRequest({ headers }: Request) {
@@ -52,22 +56,38 @@ export function startListeners(options: ListenerOptions) {
   const dependencies = { repository, parser };
   const changeDependencies = { ...dependencies, validator, writer: options.writer };
   const canvas = createApiRoutes({ project, webDir, dependencies, latestValidation });
+  function check(query: ValidateOntologyQuery) {
+    return new ValidateOntology({ query, dependencies: { repository, validator } }).execute();
+  }
+  const automatic = options.revisionSource && new AutomaticValidation({
+    revisionSource: options.revisionSource, latestValidation, intervalMs: options.pollIntervalMs ?? 1000, check,
+  });
+  function foreground<T>({ run }: { readonly run: () => Promise<T> }) {
+    return automatic ? automatic.foregroundCheck({ run }) : run();
+  }
   const tools = createMcpRoutes({
     project, dependencies,
-    validate: ({ query }) => latestValidation.observe({
-      result: new ValidateOntology({ query, dependencies: { repository, validator } }).execute(),
+    validate: ({ query }) => foreground({ run: () => latestValidation.observe({ result: check(query) }) }),
+    preview: ({ query }) => foreground({
+      run: () => new PreviewOntologyChange({ query, dependencies: changeDependencies }).execute(),
     }),
-    preview: ({ query }) => new PreviewOntologyChange({ query, dependencies: changeDependencies }).execute(),
-    apply: async ({ command }) => {
-      const result = await new ApplyOntologyChange({ command, dependencies: changeDependencies }).execute();
-      if (result.ok) latestValidation.recordSaved(result.value);
-      return result;
-    },
+    apply: ({ command }) => foreground({
+      async run() {
+        const result = await new ApplyOntologyChange({ command, dependencies: changeDependencies }).execute();
+        if (result.ok) latestValidation.recordSaved(result.value);
+        return result;
+      },
+    }),
   });
   const api = listen({ hostname, port: apiPort, routes: canvas });
   try {
     const mcp = listen({ hostname, port: mcpPort, routes: tools });
-    return { api, mcp };
+    automatic?.start();
+    async function stop({ force = false }: { readonly force?: boolean } = {}) {
+      automatic?.stop();
+      await Promise.all([api.stop(force), mcp.stop(force)]);
+    }
+    return { api, mcp, stop };
   } catch (error) {
     void api.stop(true);
     throw error;

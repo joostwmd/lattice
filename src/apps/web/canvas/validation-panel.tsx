@@ -1,5 +1,5 @@
 import { disjointDirectParents } from "../../../domain/ontology/asserted-relationships.js";
-import { ArrowUpRight, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
 import { iriLabel } from "./iri-label";
 import type { Model } from "./model-client";
 
@@ -17,7 +17,9 @@ const ruleLabels: Readonly<Record<string, string>> = {
 
 export function ValidationPanel({ model, selection, choose }: PanelProps) {
   const check = model.latestValidation;
-  if (!check) return <div className="check-status"><CircleDashed size={16} />Validation not run</div>;
+  if (!check || check.state === "validating") {
+    return <div className="check-status" role="status"><LoaderCircle className="refreshing" size={16} />Validating…</div>;
+  }
   if (check.state === "completed" && check.report.classSatisfiability === "passed") {
     return <div className="check-status passed"><CircleCheck size={16} />Validation passed</div>;
   }

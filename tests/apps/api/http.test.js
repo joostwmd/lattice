@@ -35,15 +35,16 @@ function fixture() {
   return { root, modelDir, webDir, file };
 }
 
-async function listen({ modelDir, webDir, validator }) {
-  const { api, mcp } = startListeners({
+async function listen({ modelDir, webDir, validator, watch = false }) {
+  const repository = new FileOntologyRepository({ modelDir });
+  const { api, mcp, stop } = startListeners({
     hostname: "127.0.0.1", apiPort: 0, mcpPort: 0,
-    repository: new FileOntologyRepository({ modelDir }),
+    repository, ...(watch ? { revisionSource: repository, pollIntervalMs: 15 } : {}),
     parser: new N3TurtleParser(),
     writer: new N3TurtleWriter(),
     validator, project: "online store", webDir,
   });
-  cleanup.push(() => Promise.all([api.stop(true), mcp.stop(true)]));
+  cleanup.push(() => stop({ force: true }));
   return { url: `http://127.0.0.1:${api.port}`, mcpUrl: `http://127.0.0.1:${mcp.port}` };
 }
 
@@ -222,6 +223,94 @@ const digital = ns + "DigitalProduct";
 const physical = ns + "PhysicalProduct";
 const ebook = ns + "Ebook";
 const pair = { kind: "addDisjointWith", iri: digital, otherIri: physical };
+
+async function waitForCheck({ url, state }) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const model = await (await fetch(url + "/api/model")).json();
+    if (model.latestValidation?.state === state) {
+      expect(model.latestValidation.revision).toBe(model.revision);
+      return model.latestValidation;
+    }
+    await Bun.sleep(10);
+  }
+  throw new Error(`No ${state} validation on the displayed revision`);
+}
+
+test("startup checks the saved file without a client, coalesces edits and discards a late result", async () => {
+  const project = fixture();
+  const started = Promise.withResolvers();
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const documents = [];
+  const validator = { async check({ document }) {
+    documents.push(document);
+    started.resolve();
+    return documents.length === 1 ? first.promise : second.promise;
+  } };
+  const { url } = await listen({ ...project, validator, watch: true });
+  await started.promise;
+  expect(documents).toEqual([store.toString()]);
+  const checking = await waitForCheck({ url, state: "validating" });
+  writeFileSync(project.file, store + "\n# intermediate");
+  await Bun.sleep(40);
+  const latest = store + "\n# final";
+  writeFileSync(project.file, latest);
+  first.resolve({ ok: true, value: impossible });
+  const next = await waitForCheck({ url, state: "validating" });
+  expect(next.revision).not.toBe(checking.revision);
+  expect(documents).toEqual([store.toString(), latest]);
+  second.resolve({ ok: true, value: passed });
+  const done = await waitForCheck({ url, state: "completed" });
+  expect(done.report).toEqual(passed);
+  expect(done.checkId).not.toEqual(next.checkId);
+  writeFileSync(project.file, latest);
+  await Bun.sleep(65);
+  expect(documents).toHaveLength(2);
+  expect(readFileSync(project.file, "utf8")).toBe(latest);
+});
+
+test("automatic checks recover after missing input, retry a busy runner and retain failures until retry or edit", async () => {
+  const project = fixture();
+  rmSync(project.file);
+  let calls = 0;
+  const validator = { async check() {
+    calls++;
+    if (calls === 1) return { ok: false, error: new LatticeError({ code: "VALIDATOR_BUSY" }) };
+    if (calls === 2) return { ok: false, error: new LatticeError({ code: "IMPORTS_DISABLED" }) };
+    return { ok: true, value: passed };
+  } };
+  const { url } = await listen({ ...project, validator, watch: true });
+  expect((await fetch(url + "/api/model")).status).toBe(404);
+  writeFileSync(project.file, store + ":Store owl:imports <https://example.invalid/> .");
+  const failed = await waitForCheck({ url, state: "failed" });
+  expect(failed.error.code).toBe("IMPORTS_DISABLED");
+  await Bun.sleep(60);
+  expect(calls).toBe(2);
+  writeFileSync(project.file, store);
+  expect((await waitForCheck({ url, state: "completed" })).report).toEqual(passed);
+  expect(calls).toBe(3);
+});
+
+test("a crashed automatic check stays failed until an explicit validation retries it", async () => {
+  const project = fixture();
+  let calls = 0;
+  const validator = { async check() {
+    if (++calls === 1) throw new Error("private runner details");
+    return { ok: true, value: passed };
+  } };
+  const { url, mcpUrl } = await listen({ ...project, validator, watch: true });
+  const failed = await waitForCheck({ url, state: "failed" });
+  expect(failed.error.code).toBe("VALIDATOR_FAILED");
+  expect(failed.error.message).not.toContain("private");
+  await Bun.sleep(55);
+  expect(calls).toBe(1);
+  const client = await connect({ mcpUrl });
+  const result = await client.callTool({ name: "validate_ontology", arguments: { expectedRevision: failed.revision } });
+  expect(result.isError).toBe(false);
+  expect((await waitForCheck({ url, state: "completed" })).report).toEqual(passed);
+  expect(calls).toBe(2);
+});
 
 test("MCP builds the store from empty Turtle, previews each edit and can remove a reversed disjoint pair", async () => {
   const project = fixture();
