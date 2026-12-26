@@ -7,6 +7,7 @@ import {
 import { Box, Maximize, Minus, Plus, TriangleAlert } from "lucide-react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
 import { Button } from "../components/ui/button";
+import { terms } from "./terminology";
 import { iriLabel } from "./iri-label";
 import { graphElements, maxVisibleAttributes, type ClassNode, type PropertyLabel, type PropertyEdge } from "./graph-layout";
 
@@ -20,7 +21,10 @@ function ConceptNode({ data, selected }: NodeProps<ClassNode>) {
           <span className="concept-glyph">{data.impossible ? <TriangleAlert size={21} /> : <Box size={21} strokeWidth={1.6} />}</span>
           <span className="concept-copy">
             <strong>{iriLabel({ iri: data.iri })}</strong>
-            <span>{data.impossible ? "Impossible class" : data.ruleCount ? "Class · " + data.ruleCount + (data.ruleCount === 1 ? " rule" : " rules") : "Class"}</span>
+            <span title={data.impossible ? terms.impossible.technical : terms.type.technical}>
+              {data.impossible ? terms.impossible.label : terms.type.label}
+              {!data.impossible && data.ruleCount > 0 && ` · ${data.ruleCount} ${data.ruleCount === 1 ? "rule" : "rules"}`}
+            </span>
           </span>
         </button>
         {attributes.length > 0 && <div className="concept-attributes">

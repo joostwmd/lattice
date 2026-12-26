@@ -89,7 +89,7 @@ h1 { margin: 0; font-size: 29px; font-weight: 610; line-height: 1.18; letter-spa
 .graph-controls { position: absolute; z-index: 5; bottom: 20px; left: 22px; display: flex; gap: 2px; align-items: center; background: var(--paper); border: 1px solid #bfccbd; border-radius: 7px; padding: 3px; box-shadow: 0 2px 6px #21372c0b; pointer-events: auto; }
 .zoom-value { min-width: 38px; text-align: center; font: 11px var(--mono); color: #354e40; }
 .control-divider { width: 1px; height: 18px; margin: 0 2px; background: var(--line); }
-.legend { min-height: 39px; padding: 0 25px; gap: 24px; border-top: 1px solid var(--line); background: var(--paper); color: var(--muted); font-size: 11px; }
+.legend { min-height: 39px; padding: 6px 25px; flex-wrap: wrap; gap: 4px 24px; border-top: 1px solid var(--line); background: var(--paper); color: var(--muted); font-size: 11px; }
 .legend span { gap: 7px; }
 .subclass-line { color: #527a70; }
 .disjoint-line { display: inline-block; width: 22px; border-top: 2px dashed #a26336; }
@@ -209,7 +209,7 @@ h1 { margin: 0; font-size: 29px; font-weight: 610; line-height: 1.18; letter-spa
 
 .graph-title { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .layers, .layers label { display: flex; align-items: center; }
-.layers { border: 1px solid var(--line); border-radius: 7px; padding: 6px 0; font-size: 12px; font-weight: 560; }
+.layers { max-width: 100%; flex-wrap: wrap; row-gap: 6px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 0; font-size: 12px; font-weight: 560; }
 .layers label { gap: 7px; padding: 0 12px; height: 19px; cursor: pointer; }
 .layers input { margin: 0; accent-color: var(--forest); width: 14px; height: 14px; }
 .layers label:has(:disabled) { cursor: default; }
@@ -227,6 +227,9 @@ h1 { margin: 0; font-size: 29px; font-weight: 610; line-height: 1.18; letter-spa
 .rule-list svg { flex-shrink: 0; }
 .rule-list p, .conclusions > p { font-size: 12px; line-height: 1.5; margin: 0 0 10px; color: var(--muted); }
 .rules .rule-list, .conclusions .rule-list { max-height: 248px; overflow-y: auto; }
+@media (max-width: 420px) {
+  .layers label { gap: 4px; padding: 0 6px; font-size: 11px; }
+}
 @media (max-width: 990px) {
   .workspace-heading { min-height: fit-content; }
   .legend { flex-wrap: wrap; gap: 5px 12px; padding: 6px 15px; }

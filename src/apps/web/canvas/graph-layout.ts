@@ -3,6 +3,7 @@ import { Graph as LayoutGraph, layout, type GraphLabel, type NodeLabel, type Edg
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { OntologyProjection } from "../../../application/use-cases/read-ontology/contract.js";
 import type { DataProperty } from "../../../domain/ontology/property.js";
+import { describeRelation, terms } from "./terminology";
 import { iriLabel } from "./iri-label";
 
 export const maxVisibleAttributes = 5;
@@ -45,7 +46,8 @@ export function graphElements({ projection, inferences }: {
   const graph = new LayoutGraph<GraphLabel, NodeLabel, EdgeLabel>({ multigraph: true });
   const properties = projection.objectProperties ?? [];
   const ranksep = projection.dataProperties?.length ? 44 : properties.length ? 60 : 87;
-  graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : 100, ranksep, edgesep: 25 });
+  const overlapLabelWidth = 110;
+  graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : overlapLabelWidth, ranksep, edgesep: 25 });
   graph.setDefaultEdgeLabel(() => ({}));
   const attributes = Map.groupBy(projection.dataProperties ?? [], field => field.domainIri);
   const rules = Map.groupBy(projection.rules ?? [], rule => rule.iri);
@@ -85,19 +87,29 @@ export function graphElements({ projection, inferences }: {
   // Reserve lanes for indirect links and their labels in the same layout.
   // Visibility changes only filter these paths, preserving the viewer's position.
   const inferred = [
-    ...(inferences?.subclassEdges.map(({ child, parent }) => ({ from: parent, to: child, kind: "subclass" })) ?? []),
-    ...(inferences?.equivalentPairs.map(([from, to]) => ({ from, to, kind: "equivalent" })) ?? []),
-    ...(inferences?.disjointPairs.map(([from, to]) => ({ from: to, to: from, kind: "disjoint" })) ?? []),
+    ...(inferences?.subclassEdges.map(({ child, parent }) => ({ from: parent, to: child, kind: "subclass" as const })) ?? []),
+    ...(inferences?.equivalentPairs.map(([from, to]) => ({ from, to, kind: "equivalent" as const })) ?? []),
+    ...(inferences?.disjointPairs.map(([from, to]) => ({ from: to, to: from, kind: "disjoint" as const })) ?? []),
   ].flatMap(({ from, to, kind }) => {
     const v = ids.get(from);
     const w = ids.get(to);
     if (!v || !w || v === w) return [];
     const name = ["inferred", kind, v, w].join("|");
-    const label = kind === "subclass" ? "" : kind;
+    // Arrowheads distinguish derived type links. Only symmetric links need a text label.
+    const label = kind === "subclass" ? "" : terms[kind].label;
     graph.setEdge(v, w, { width: label.length * 8, height: label ? 20 : 0, labelpos: "c", weight: 0.1 }, name);
     return [{ from, to, v, w, name, kind, label }];
   });
   layout(graph);
+  // Widen tight rows only when a label would run into one of the two type cards.
+  if (properties.length && projection.disjointPairs.some(([left, right]) => {
+    const a = graph.node(ids.get(left)!);
+    const b = graph.node(ids.get(right)!);
+    return a.y === b.y && Math.abs(a.x! - b.x!) - (a.width! + b.width!) / 2 < overlapLabelWidth;
+  })) {
+    graph.setGraph({ ...graph.graph(), nodesep: overlapLabelWidth });
+    layout(graph);
+  }
 
   const nodes: (ClassNode | PropertyLabel)[] = projection.classes.map(iri => {
     const id = ids.get(iri)!;
@@ -113,6 +125,8 @@ export function graphElements({ projection, inferences }: {
   });
 
   const edges: Edge[] = [];
+  const labelStyle = { fill: "#365f54", fontSize: 12, fontWeight: 600 };
+  const labelBgStyle = { fill: "#f2f7ee" };
   for (const { child, parent } of projection.subclassEdges) {
     const source = ids.get(child)!;
     const target = ids.get(parent)!;
@@ -124,7 +138,8 @@ export function graphElements({ projection, inferences }: {
       targetHandle: upwards ? "to-bottom" : "to-top",
       markerEnd: { type: MarkerType.ArrowClosed, color: subclassColor, width: 14, height: 14 },
       style: { stroke: subclassColor, strokeWidth: 1.8 },
-      ariaLabel: `${child} is a subclass of ${parent}`,
+      label: terms.subclass.label, labelStyle, labelBgStyle,
+      ariaLabel: describeRelation({ kind: "subclass", left: child, right: parent }),
     });
   }
   for (const [left, right] of projection.disjointPairs) {
@@ -137,7 +152,8 @@ export function graphElements({ projection, inferences }: {
       targetHandle: left === right ? "to-top" : toRight ? "to-left" : "to-right",
       type: "smoothstep",
       style: { stroke: disjointColor, strokeWidth: 1.7, strokeDasharray: "5 5" },
-      ariaLabel: `${left} is disjoint with ${right}`,
+      label: terms.disjoint.label, labelStyle: { ...labelStyle, fill: "#884e23" }, labelBgStyle: { fill: "#fff4e6" },
+      ariaLabel: describeRelation({ kind: "disjoint", left, right }),
     });
   }
   for (const { iri, domainIri, rangeIri, source, target, reversed, v, w, name, labelText } of routes) {
@@ -162,7 +178,8 @@ export function graphElements({ projection, inferences }: {
     edges.push({
       id: "equiv|" + ids.get(left) + "|" + ids.get(right), source: ids.get(left)!, target: ids.get(right)!,
       sourceHandle: "from-bottom", targetHandle: "to-bottom", type: "smoothstep",
-      label: "≡", ariaLabel: left + " is equivalent to " + right, style: { stroke: subclassColor, strokeWidth: 2 },
+      label: terms.equivalent.label, labelStyle, labelBgStyle,
+      ariaLabel: describeRelation({ kind: "equivalent", left, right }), style: { stroke: subclassColor, strokeWidth: 2 },
     });
   }
   const color = "#7950ae";
@@ -174,7 +191,7 @@ export function graphElements({ projection, inferences }: {
       data: { path, x: route.x, y: route.y }, label,
       ...(kind === "subclass" ? { markerEnd: { type: MarkerType.ArrowClosed, color, width: 13, height: 13 } } : {}),
       style: { stroke: color, strokeWidth: 2, strokeDasharray: "7 5", strokeLinejoin: "round" },
-      ariaLabel: "Inferred " + kind + " relationship from " + to + " to " + from,
+      ariaLabel: terms.inferred.label + " · " + describeRelation({ kind, left: to, right: from }),
     });
   }
   return { nodes, edges };

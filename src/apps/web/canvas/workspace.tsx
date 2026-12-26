@@ -3,6 +3,7 @@ import { useReactFlow } from "@xyflow/react";
 import { ArrowRight, Box, Braces, Network, Spline } from "lucide-react";
 import { OntologyGraph } from "./graph";
 import { conclusions } from "./rule-details";
+import { terms } from "./terminology";
 import { Inspector } from "./inspector";
 import type { Model } from "./model-client";
 
@@ -45,16 +46,16 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
           <div className="graph-title">
             <h1 id="graph-heading">Ontology graph</h1>
             <div role="group" aria-label="Relationship visibility" className="layers">
-              <label><input type="checkbox" checked={asserted} disabled={!inferences}
-                onChange={event => setShowAsserted(event.target.checked)} />Asserted</label>
-              <label className="inferred-toggle"><input type="checkbox" checked={!!inferences} disabled={!count}
+              <label title={terms.asserted.technical}><input type="checkbox" checked={asserted} disabled={!inferences}
+                onChange={event => setShowAsserted(event.target.checked)} />{terms.asserted.label}</label>
+              <label className="inferred-toggle" title={terms.inferred.technical}><input type="checkbox" checked={!!inferences} disabled={!count}
                 onChange={event => { setShowInferred(event.target.checked); setShowAsserted(true); }} />
-                Inferred <span>{count}{available?.truncated && "+"}</span>
+                {terms.inferred.label} <span>{count}{available?.truncated && "+"}</span>
               </label>
             </div>
           </div>
           <div className="graph-totals">
-            <span><Box />{classCount} {classCount === 1 ? "class" : "classes"}</span>
+            <span title={terms.type.technical}><Box />{classCount} {classCount === 1 ? "type" : "types"}</span>
             <span className="summary-separator" />
             <span><Spline />{edgeCount} {edgeCount === 1 ? "relationship" : "relationships"}</span>
             {!!projection.rules?.length && <>
@@ -71,13 +72,14 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
           {classCount > 0
             ? <OntologyGraph key={model.revision + (available ? "-classified" : "")} projection={projection}
                 asserted={asserted} showInferred={!!inferences} inferences={available} impossibleIris={impossibleIris} selection={selection} select={({ iri }) => setChosen(iri)} />
-            : <div className="empty-graph"><Network size={32} /><h2>No named classes</h2><p>The model contains no classes in the asserted projection.</p></div>}
+            : <div className="empty-graph"><Network size={32} /><h2>No named types</h2><p>No types are explicitly defined in the model.</p></div>}
         </div>
         <div className="legend" aria-label="Graph legend">
-          {asserted && <><span><ArrowRight className="subclass-line" size={23} />Subclass of</span>
-          <span><i className="disjoint-line" />Disjoint with</span>
-          {properties.length > 0 && <span><ArrowRight className="property-line" size={23} />Object property</span>}</>}
-          {inferences && <span className="inferred-key"><i />Inferred by HermiT</span>}
+          {asserted && <><span title={terms.subclass.technical}><ArrowRight className="subclass-line" size={23} />{terms.subclass.label}</span>
+          <span title={terms.disjoint.technical}><i className="disjoint-line" />{terms.disjoint.label}</span>
+          {!!projection.equivalentPairs?.length && <span title={terms.equivalent.technical}>≡ {terms.equivalent.label}</span>}
+          {properties.length > 0 && <span title="Object property"><ArrowRight className="property-line" size={23} />Relationship</span>}</>}
+          {inferences && <span className="inferred-key" title={terms.inferred.technical}><i />{terms.inferred.label}</span>}
         </div>
       </section>
       <Inspector inferences={inferences} model={model} selection={selection} choose={chooseFromInspector} />
