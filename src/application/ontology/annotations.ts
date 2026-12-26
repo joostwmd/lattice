@@ -34,7 +34,8 @@ const annotationProperties = {
   removeDisjointWith: relationshipProperty,
   defineAggregate: aggregateProperty,
 };
-const properties = new Set(Object.values(annotationProperties));
+export const editReason = "urn:lattice:editReason";
+const properties = new Set([...Object.values(annotationProperties), editReason]);
 const annotationType = owl + "AnnotationProperty";
 
 const text = z.string().trim().min(1).refine(value => value.isWellFormed());
@@ -73,7 +74,7 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
   const subclassRemovals: SubclassRemoval[] = [];
   const relationshipDecisions: RelationshipDecision[] = [];
   for (const { subject, predicate, object } of statements) {
-    if (!properties.has(predicate)) continue;
+    if (!properties.has(predicate) || predicate === editReason) continue;
     if (subject.kind !== "iri" || object.kind !== "literal" || object.datatype !== "http://www.w3.org/2001/XMLSchema#string") {
       throw new LatticeError({ code: "INVALID_DESIGN" });
     }
