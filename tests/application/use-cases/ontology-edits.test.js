@@ -1,0 +1,206 @@
+import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { PreviewOntologyChange } from "../../../src/application/use-cases/preview-ontology-change/preview-ontology-change.ts";
+import { ApplyOntologyChange } from "../../../src/application/use-cases/apply-ontology-change/apply-ontology-change.ts";
+import { ReadOntology } from "../../../src/application/use-cases/read-ontology/read-ontology.ts";
+import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
+import { N3TurtleWriter } from "../../../src/infrastructure/turtle/n3-turtle-writer.ts";
+
+const seed = readFileSync(new URL("../../fixtures/online-store.ttl", import.meta.url), "utf8") + `
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+:related a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product .
+:back a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product .
+:price a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:decimal .
+# Preserve :Ebook and <https://example.com/store#Ebook>
+:Product rdfs:label "https://example.com/store#Ebook" .
+`;
+const ns = "https://example.com/store#";
+const ebook = ns + "Ebook", book = ns + "book", copy = ns + "copy", related = ns + "related", price = ns + "price";
+const decimal = "http://www.w3.org/2001/XMLSchema#decimal";
+const hash = document => createHash("sha256").update(document).digest("hex");
+const type = { kind: "addType", iri: book, classIri: ebook };
+const object = { kind: "addObjectAssertion", iri: book, propertyIri: related, objectIri: copy };
+const amount = { kind: "addDataAssertion", iri: book, propertyIri: price, value: "17.95", datatypeIri: decimal };
+const identity = { kind: "addDifferentFrom", iri: book, otherIri: copy };
+const individuals = [{ kind: "addIndividual", iri: book }, { kind: "addIndividual", iri: copy }];
+const expression = { kind: "addClassExpression", iri: ns + "Offer", equivalent: true, expression: {
+  kind: "intersectionOf", members: [
+    { kind: "class", iri: ebook },
+    { kind: "complementOf", operand: { kind: "class", iri: ns + "PhysicalProduct" } },
+    { kind: "restriction", propertyIri: price, restriction: { kind: "exact", count: 1, targetIri: decimal } },
+  ],
+} };
+const batch = changes => ({ kind: "batch", changes });
+
+function fixture(document = seed) {
+  const writes = [], checks = [];
+  const snapshot = () => ({ document, revision: hash(document) });
+  const repository = {
+    async load() { return { ok: true, value: snapshot() }; },
+    async saveIfCurrent({ document: candidate, expectedRevision }) {
+      expect(hash(document)).toBe(expectedRevision);
+      writes.push(candidate);
+      document = candidate;
+      return { ok: true, value: hash(candidate) };
+    },
+  };
+  const validator = { async check({ document }) {
+    checks.push(document);
+    return { ok: true, value: { profile: "passed", consistency: "passed", classSatisfiability: "passed", findings: [], unsatisfiableClasses: [] } };
+  } };
+  const dependencies = { repository, validator, parser: new N3TurtleParser(), writer: new N3TurtleWriter() };
+  const proposal = change => ({ expectedRevision: hash(document), change, reason: "Store example" });
+  return {
+    snapshot, writes, checks,
+    preview: change => new PreviewOntologyChange({ query: proposal(change), dependencies }).execute(),
+    apply: (change, expectedCandidateRevision) => new ApplyOntologyChange({
+      command: { ...proposal(change), expectedCandidateRevision }, dependencies,
+    }).execute(),
+    read: async () => (await new ReadOntology({ query: {}, dependencies }).execute()).value,
+  };
+}
+
+test("ordered scenario previews are deterministic and apply validates once before one save", async () => {
+  const f = fixture();
+  const change = batch([...individuals, type, object, amount, identity]);
+  const preview = await f.preview(change);
+  expect(preview.ok).toBe(true);
+  expect(await f.preview(change)).toEqual(preview);
+  expect(f.writes).toHaveLength(0);
+  expect(f.snapshot().document).toBe(seed);
+  const saved = await f.apply(change, preview.value.candidateRevision);
+  expect(saved.value.revision).toBe(preview.value.candidateRevision);
+  expect(f.writes).toHaveLength(1);
+  expect(f.checks).toEqual([f.writes[0], f.writes[0], f.writes[0]]);
+  const { projection } = await f.read();
+  expect(projection.individuals).toEqual([book, copy]);
+  expect(projection.facts).toHaveLength(4);
+  for (const fact of [type, object, amount, identity]) expect(projection.facts).toContainEqual(fact);
+  expect((await f.apply({ ...identity, iri: copy, otherIri: book })).error.code).toBe("FACT_ALREADY_ASSERTED");
+  expect((await f.apply({ kind: "removeEntity", iri: copy })).error.code).toBe("ENTITY_REFERENCED");
+  const remove = [type, object, amount, identity].map(fact => ({ kind: "removeFact", fact }));
+  expect((await f.apply(batch([...remove, { kind: "removeEntity", iri: copy }]))).ok).toBe(true);
+  expect((await f.read()).projection.individuals).toEqual([book]);
+  expect((await f.read()).projection.facts).toBeUndefined();
+  expect(f.snapshot().document.startsWith(seed)).toBe(true);
+});
+
+test("negative object and data assertions remain distinct, including during removal", async () => {
+  const f = fixture();
+  const denials = [{ ...object, negative: true }, { ...amount, negative: true }];
+  expect((await f.apply(batch([...individuals, ...denials]))).ok).toBe(true);
+  const { projection } = await f.read();
+  expect(f.snapshot().document).toContain("NegativePropertyAssertion");
+  for (const fact of denials) expect(projection.facts).toContainEqual(fact);
+  expect((await f.apply({ kind: "removeFact", fact: amount })).error.code).toBe("NOT_ASSERTED");
+  expect((await f.apply(batch(denials.map(fact => ({ kind: "removeFact", fact }))))).ok).toBe(true);
+  expect((await f.read()).projection.facts).toBeUndefined();
+});
+
+test("failed steps and invalid references reject the entire batch before validation", async () => {
+  const f = fixture();
+  for (const [change, code] of [
+    [batch([]), "INVALID_USE_CASE_INPUT"],
+    [batch([batch(individuals)]), "INVALID_USE_CASE_INPUT"],
+    [batch(Array(33).fill(type)), "INVALID_USE_CASE_INPUT"],
+    [batch([individuals[0], object]), "UNKNOWN_INDIVIDUAL"],
+    [batch([...individuals, amount, amount]), "FACT_ALREADY_ASSERTED"],
+    [batch([...individuals, { ...amount, propertyIri: related }]), "UNKNOWN_PROPERTY"],
+    [batch([...individuals, { ...type, classIri: book }]), "UNKNOWN_CLASS"],
+    [batch([...individuals, { kind: "removeFact", fact: type }]), "NOT_ASSERTED"],
+    [{ kind: "addPropertyCharacteristic", iri: price, characteristic: "TransitiveProperty" }, "INVALID_PROPERTY_RULE"],
+    [{ kind: "renameEntity", iri: ebook, newIri: price }, "IRI_IN_USE"],
+    [{ kind: "removeEntity", iri: ns + "Product" }, "ENTITY_REFERENCED"],
+  ]) expect((await f.apply(change)).error.code).toBe(code);
+  expect(f.snapshot().document).toBe(seed);
+  expect(f.checks).toHaveLength(0);
+  expect(f.writes).toHaveLength(0);
+});
+
+test("nested rules round trip, survive renames and can be replaced or removed without losing other rules", async () => {
+  const f = fixture();
+  const characteristic = { kind: "addPropertyCharacteristic", iri: price, characteristic: "FunctionalProperty" };
+  const relation = { kind: "addPropertyRelation", iri: related, relation: "subPropertyOf", otherIri: ns + "back" };
+  const restriction = { kind: "addRestriction", iri: ebook, propertyIri: related, restriction: { kind: "max", count: 2 } };
+  const definition = { kind: "addClass", iri: expression.iri };
+  const rules = [expression, restriction, characteristic, relation];
+  expect((await f.apply(batch([definition, ...rules]))).ok).toBe(true);
+  const before = await f.read();
+  for (const rule of rules) expect(before.projection.rules).toContainEqual(rule);
+  expect(before.coverageWarnings).toHaveLength(1);
+  const newIri = ns + "DigitalBook";
+  const rename = { kind: "renameEntity", iri: ebook, newIri };
+  expect((await f.apply(rename)).ok).toBe(true);
+  expect(f.snapshot().document).toContain('# Preserve :Ebook and <https://example.com/store#Ebook>');
+  expect(f.snapshot().document).toContain(':Product rdfs:label "https://example.com/store#Ebook" .');
+  const renamed = await f.read();
+  expect(renamed.projection.classes).not.toContain(ebook);
+  expect(renamed.projection.classes).toContain(newIri);
+  const current = renamed.projection.rules.find(r => r.kind === "addClassExpression");
+  expect(current.expression.members[0].iri).toEqual(newIri);
+  expect(renamed.projection.ruleDecisions).toContainEqual({ rule: current, reason: "Store example" });
+  const changes = [current, characteristic, relation].map(rule => ({ kind: "removeRule", rule }));
+  const replacement = { ...current, expression: { kind: "complementOf", operand: { kind: "class", iri: newIri } } };
+  expect((await f.apply(batch([...changes, replacement]))).ok).toBe(true);
+  const { projection } = await f.read();
+  expect(projection.rules).toHaveLength(2);
+  expect(projection.rules).toContainEqual({ ...restriction, iri: newIri });
+  expect(projection.rules).toContainEqual(replacement);
+  expect(projection.ruleDecisions).toHaveLength(2);
+});
+
+test("keys, ordered chains, enumerations and self restrictions round trip and detach independently", async () => {
+  const f = fixture();
+  const rules = [
+    { kind: "addPropertyChain", iri: ns + "back", propertyIris: [related, related] },
+    { kind: "addKey", iri: ebook, propertyIris: [related, price] },
+    { kind: "addClassExpression", iri: ebook, expression: { kind: "oneOf", individualIris: [book, copy] } },
+    { kind: "addRestriction", iri: ebook, propertyIri: related, restriction: { kind: "hasSelf" } },
+  ];
+  expect((await f.apply(batch([...individuals, ...rules]))).ok).toBe(true);
+  const { projection } = await f.read();
+  for (const rule of rules) expect(projection.rules).toContainEqual(rule);
+  expect((await f.apply({ ...rules[1], propertyIris: [price, related] })).error.code).toBe("RULE_ALREADY_ASSERTED");
+  expect((await f.apply({ kind: "removeEntity", iri: copy })).error.code).toBe("ENTITY_REFERENCED");
+  expect((await f.apply(batch(rules.map(rule => ({ kind: "removeRule", rule }))))).ok).toBe(true);
+  expect((await f.read()).projection.rules).toBeUndefined();
+  expect((await f.read()).projection.ruleDecisions).toBeUndefined();
+});
+
+test("typed literal removal preserves neighboring values and refuses to detach shared blank nodes", async () => {
+  const f = fixture(seed + `
+:book a owl:NamedIndividual ; :price "17.95"^^xsd:decimal, 18.50 . # keep this
+:Ebook rdfs:subClassOf _:r .
+:DigitalProduct rdfs:subClassOf _:r .
+_:r a owl:Restriction ; owl:onProperty :related ; owl:maxCardinality "2"^^xsd:nonNegativeInteger .
+`);
+  expect((await f.apply({ kind: "removeFact", fact: amount })).ok).toBe(true);
+  expect(f.snapshot().document).toContain('18.50 . # keep this');
+  const before = f.snapshot();
+  const rule = (await f.read()).projection.rules[0];
+  expect((await f.apply({ kind: "removeRule", rule })).error.code).toBe("UNSUPPORTED_EDIT");
+  expect(f.snapshot()).toEqual(before);
+});
+
+test("a named equivalence can be removed in reverse and a property rename updates predicates without rewriting strings", async () => {
+  const f = fixture(seed + `
+:book a owl:NamedIndividual ; :related :copy .
+:copy a owl:NamedIndividual .
+:Product rdfs:comment ":related" .
+`);
+  const otherIri = ns + "Epublication";
+  const pair = { kind: "addEquivalentClass", iri: ebook, otherIri };
+  const newIri = ns + "bundledWith";
+  const rename = { kind: "renameEntity", iri: related, newIri };
+  expect((await f.apply(batch([{ kind: "addClass", iri: otherIri }, pair, rename]))).ok).toBe(true);
+  const { projection } = await f.read();
+  expect(projection.equivalentPairs).toEqual([[ebook, otherIri]]);
+  expect(projection.facts).toContainEqual({ ...object, propertyIri: newIri });
+  expect(f.snapshot().document).toContain(':Product rdfs:comment ":related" .');
+  expect((await f.apply(batch([
+    { kind: "removeEquivalentClass", iri: otherIri, otherIri: ebook },
+    { kind: "removeEntity", iri: otherIri },
+  ]))).ok).toBe(true);
+  expect((await f.read()).projection.equivalentPairs).toBeUndefined();
+});
