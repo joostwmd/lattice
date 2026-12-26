@@ -1,3 +1,4 @@
+import type { Fact } from "./fact.js";
 import { checkRule, ruleKey, type Rule, type RuleDecision } from "./rule.js";
 import { LatticeError } from "../errors.js";
 import type { AssertedRelationships } from "./asserted-relationships.js";
@@ -34,6 +35,8 @@ export interface OntologyState extends AssertedRelationships {
   readonly classes: readonly ConceptIri[];
   readonly objectProperties?: readonly ObjectProperty[] | undefined;
   readonly dataProperties?: readonly DataProperty[] | undefined;
+  readonly individuals?: readonly string[] | undefined;
+  readonly facts?: readonly Fact[] | undefined;
   readonly rules?: readonly Rule[] | undefined;
   readonly ruleDecisions?: readonly RuleDecision[] | undefined;
   readonly equivalentPairs?: readonly (readonly [string, string])[] | undefined;

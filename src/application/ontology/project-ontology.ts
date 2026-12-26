@@ -1,3 +1,4 @@
+import { readFacts, type FactObserver } from "./fact-mapper.js";
 import { readRules } from "./rule-mapper.js";
 import type { RdfStatement } from "../ports/turtle-parser.js";
 import { isDesignAnnotation, readAnnotations } from "./annotations.js";
@@ -24,7 +25,10 @@ function orderedPairs({ index }: { readonly index: RelationIndex }): [string, st
   return pairs;
 }
 
-export function projectOntology({ statements }: { readonly statements: readonly RdfStatement[] }) {
+export function projectOntology({ statements, onFact }: {
+  readonly onFact?: FactObserver;
+  readonly statements: readonly RdfStatement[];
+}) {
   const classes = new Set<string>();
   const subclasses: RelationIndex = new Map();
   const equivalents: RelationIndex = new Map();
@@ -70,6 +74,7 @@ export function projectOntology({ statements }: { readonly statements: readonly 
   }
   for (const { domainIri } of dataProperties) classes.add(domainIri);
   const properties = new Map([...objectProperties, ...dataProperties].map(p => [p.iri, p]));
+  const facts = readFacts({ statements: remaining, classes, properties, consumed, onFact });
   const rules = readRules({ statements: remaining, classes, properties, consumed });
   const omittedPredicates = new Set(remaining.filter(statement => !consumed.has(statement)).map(item => item.predicate));
   const predicateWarnings = [...omittedPredicates].sort().map(predicate =>
@@ -77,6 +82,7 @@ export function projectOntology({ statements }: { readonly statements: readonly 
   );
   return {
     projection: {
+      ...facts,
       ...readAnnotations({ statements }),
       ...(rules.length ? { rules } : {}),
       ...(equivalents.size ? { equivalentPairs: orderedPairs({ index: equivalents }) } : {}),
