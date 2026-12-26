@@ -1,37 +1,6 @@
-import { DataFactory, Parser, type ParserOptions, type Quad, type Token } from "n3";
-import type { NamedAssertion } from "../../application/ports/turtle-parser.js";
-
-// N3 2.x supports synchronous token observers. @types/n3 still describes 1.x.
-interface SourceToken extends Token {
-  readonly start: number;
-  readonly end: number;
-}
-interface TokenParser {
-  parse(input: string, observers: { onToken(token: SourceToken): void }): Quad[];
-}
-
-function sourceParser({ observe }: { readonly observe?: (quad: Quad) => void }) {
-  // Use two separate, deterministic namespaces for labelled and generated blank nodes.
-  let generated = 0;
-  const options: ParserOptions = {
-    format: "text/turtle",
-    blankNodePrefix: "_:label_",
-    factory: {
-      ...DataFactory,
-      blankNode: name => DataFactory.blankNode(name ?? "generated_" + generated++),
-      quad(...terms) {
-        const quad = DataFactory.quad(...terms);
-        observe?.(quad);
-        return quad;
-      },
-    },
-  };
-  return new Parser(options) as Parser & TokenParser;
-}
-
-function isName(token: SourceToken | undefined) {
-  return token?.type === "IRI" || token?.type === "prefixed";
-}
+import { DataFactory, type Quad } from "n3";
+import type { Removal } from "../../application/ports/turtle-parser.js";
+import { isName, sourceParser, type SourceToken } from "./source-parser.js";
 
 // A named triple is emitted at its terminating punctuation. Work left to right
 // so repeated objects and predicates see only the separators still in use.
@@ -48,7 +17,22 @@ function discardedTokens({ tokens, matches }: {
       continue;
     }
     const object = kept.pop();
-    if (!object || !isName(object)) throw new Error("Expected a named object");
+    if (!object) throw new Error("Missing object");
+    if (object.type === "]" || object.type === ")") {
+      const opening = object.type === "]" ? "[" : "(";
+      let depth = 1;
+      while (depth) {
+        const token = kept.pop();
+        if (!token) throw new Error("Incomplete blank node");
+        if (token.type === object.type) depth++;
+        if (token.type === opening) depth--;
+        discarded.add(token);
+      }
+    } else if (object.type === "type" || object.type === "typeIRI") {
+      const literal = kept.pop();
+      if (literal?.type !== "literal") throw new Error("Expected literal");
+      discarded.add(literal);
+    } else if (!isName(object) && object.type !== "literal") throw new Error("Unsupported object");
     discarded.add(object);
     if (end.type === ",") {
       discarded.add(end);
@@ -61,7 +45,7 @@ function discardedTokens({ tokens, matches }: {
       continue;
     }
     const predicate = kept.pop();
-    if (!predicate || !isName(predicate)) throw new Error("Expected a named predicate");
+    if (!predicate || (!isName(predicate) && predicate.type !== "abbreviation")) throw new Error("Expected a named predicate");
     discarded.add(predicate);
     if (kept.at(-1)?.type === ";") {
       discarded.add(kept.pop()!);
@@ -72,7 +56,17 @@ function discardedTokens({ tokens, matches }: {
     while (tokens[i]?.type === ";") discarded.add(tokens[i++]!);
     if (tokens[i]?.type === ".") {
       const subject = kept.pop();
-      if (!subject || !isName(subject)) throw new Error("Expected a named subject");
+      if (!subject || (!isName(subject) && subject.type !== "]")) throw new Error("Unsupported subject");
+      if (subject.type === "]") {
+        let depth = 1;
+        while (depth) {
+          const token = kept.pop();
+          if (!token) throw new Error("Incomplete inline subject");
+          if (token.type === "]") depth++;
+          if (token.type === "[") depth--;
+          discarded.add(token);
+        }
+      }
       discarded.add(subject);
       discarded.add(tokens[i]!);
     } else {
@@ -96,6 +90,10 @@ function spliceTokens({ document, tokens, discarded }: {
     if (!discarded.has(token)) continue;
     const line = lines[token.line - 1]!;
     let start = line + token.start;
+    if (token.type === "typeIRI" || token.type === "type") {
+      if (document.slice(start - 2, start) !== "^^") throw new Error("Unsupported datatype syntax");
+      start -= 2;
+    }
     let end = line + token.end;
     // Merge adjacent cuts across whitespace, never across a comment.
     while (tokens[i]!.type !== "." && tokens[i + 1] && discarded.has(tokens[i + 1]!)) {
@@ -120,27 +118,67 @@ function spliceTokens({ document, tokens, discarded }: {
   return parts.join("") + document.slice(cursor);
 }
 
-export function removeAssertion({ document, removed }: {
+function targetQuad({ subject, predicate, object }: Removal) {
+  const { namedNode, blankNode, literal, quad } = DataFactory;
+  const term = object.kind === "iri" ? namedNode(object.value) : object.kind === "blank"
+    ? blankNode(object.value) : literal(object.value, object.language || namedNode(object.datatype));
+  return quad(typeof subject === "string" ? namedNode(subject) : blankNode(subject.value), namedNode(predicate), term);
+}
+
+export function removeAssertions({ document, removed }: {
   readonly document: string;
-  readonly removed: NamedAssertion;
+  readonly removed: readonly Removal[];
 }) {
-  const { namedNode, quad } = DataFactory;
-  const target = quad(namedNode(removed.subject), namedNode(removed.predicate), namedNode(removed.object.value));
+  const targets = removed.map(targetQuad);
   const tokens: SourceToken[] = [];
   const matches = new Set<number>();
+  const found = new Set<Quad>();
   const parser = sourceParser({ observe: statement => {
-    if (statement.equals(target)) matches.add(tokens.length - 1);
+    for (const target of targets) {
+      if (!statement.equals(target)) continue;
+      matches.add(tokens.length - 1);
+      found.add(target);
+    }
   } });
   const original = parser.parse(document, { onToken: token => tokens.push(token) });
-  if (!matches.size) throw new Error("Missing assertion");
+  if (found.size !== targets.length) throw new Error("Missing assertion");
   const discarded = discardedTokens({ tokens, matches });
   const edited = spliceTokens({ document, tokens, discarded });
 
-  // Reject the edit unless every other quad survives in source order.
-  const expected = original.filter(statement => !statement.equals(target));
-  const actual = sourceParser({}).parse(edited);
-  if (actual.length !== expected.length || actual.some((statement, index) => !statement.equals(expected[index]!))) {
-    throw new Error("Unexpected RDF changes");
+  // Only anonymous, unshared descendants of a removed expression belong to it.
+  const children = Map.groupBy(original.filter(q => q.subject.termType === "BlankNode"), q => q.subject.value);
+  const pending = targets.filter(q => q.object.termType === "BlankNode").map(q => q.object.value);
+  for (const q of targets) if (q.subject.termType === "BlankNode") pending.push(q.subject.value);
+  const discardedNodes = new Set<string>();
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (!id.startsWith("generated_") || discardedNodes.has(id)) throw new Error("Shared expression");
+    discardedNodes.add(id);
+    for (const { object } of children.get(id) ?? []) if (object.termType === "BlankNode") pending.push(object.value);
   }
+  const expected = original.filter(q => !targets.some(t => q.equals(t))
+    && !(q.subject.termType === "BlankNode" && discardedNodes.has(q.subject.value)));
+  if (expected.some(q => q.object.termType === "BlankNode" && discardedNodes.has(q.object.value))) {
+    throw new Error("Shared expression");
+  }
+  // Removing an inline expression renumbers subsequent parser-generated nodes.
+  // Compare the surviving graph in source order under a bijective relabelling.
+  const labels = new Map<string, string>();
+  const taken = new Set<string>();
+  function same({ before, after }: { readonly before: Quad["object"]; readonly after: Quad["object"] }) {
+    if (before.termType !== "BlankNode" || !before.value.startsWith("generated_")) return before.equals(after);
+    if (after.termType !== "BlankNode" || !after.value.startsWith("generated_")) return false;
+    if (labels.has(before.value)) return labels.get(before.value) === after.value;
+    if (taken.has(after.value)) return false;
+    labels.set(before.value, after.value);
+    taken.add(after.value);
+    return true;
+  }
+  const actual = sourceParser({}).parse(edited);
+  if (actual.length !== expected.length || actual.some((q, index) => {
+    const prior = expected[index]!;
+    return !q.predicate.equals(prior.predicate) || !same({ before: prior.subject, after: q.subject })
+      || !same({ before: prior.object, after: q.object });
+  })) throw new Error("Unexpected RDF changes");
   return edited;
 }

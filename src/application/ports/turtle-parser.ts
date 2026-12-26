@@ -32,25 +32,37 @@ export interface TurtleParser {
 
 export type AssertionTerm = NamedNode
   | { readonly kind: "literal"; readonly value: string; readonly datatype?: string }
-  | { readonly kind: "list"; readonly items: readonly string[] };
+  | { readonly kind: "list"; readonly items: readonly (string | AssertionTerm)[] }
+  | { readonly kind: "blank"; readonly fields: readonly { readonly predicate: string; readonly object: AssertionTerm }[] };
 
 export interface Assertion {
-  readonly subject: string;
+  readonly subject: string | Extract<AssertionTerm, { kind: "blank" }>;
   readonly predicate: string;
-  readonly object: AssertionTerm | {
-    readonly kind: "blank";
-    readonly fields: readonly { readonly predicate: string; readonly object: AssertionTerm }[];
-  };
+  readonly object: AssertionTerm;
 }
 
 export interface NamedAssertion extends Assertion {
+  readonly subject: string;
   readonly object: NamedNode;
 }
 
+// The parser assigns stable blank labels scoped to this exact source document.
+export interface Removal {
+  readonly subject: string | BlankNode;
+  readonly predicate: string;
+  readonly object: RdfStatement["object"];
+}
+
+export interface Rename {
+  readonly iri: string;
+  readonly newIri: string;
+}
+
 export interface TurtleEdit {
+  readonly rename?: Rename;
   readonly document: string;
   readonly added: readonly Assertion[];
-  readonly removed: readonly NamedAssertion[];
+  readonly removed: readonly Removal[];
 }
 
 export type EditResult = Result<OntologySnapshot, "UNSUPPORTED_MODEL" | "UNSUPPORTED_EDIT">;

@@ -1,4 +1,5 @@
-import { Parser, type Quad } from "n3";
+import type { Quad } from "n3";
+import { sourceParser } from "./source-parser.js";
 import type { Result } from "../../application/execution/result.js";
 import type { ParseError, RdfStatement, TurtleParser } from "../../application/ports/turtle-parser.js";
 import { LatticeError } from "../../domain/errors.js";
@@ -35,7 +36,7 @@ export class N3TurtleParser implements TurtleParser {
   parse({ document }: { readonly document: string }): Result<readonly RdfStatement[], ParseError> {
     let quads: Quad[];
     try {
-      quads = new Parser({ format: "text/turtle" }).parse(document);
+      quads = sourceParser({}).parse(document);
     } catch (cause) {
       return { ok: false, error: new LatticeError({ code: "INVALID_TURTLE", cause }) };
     }

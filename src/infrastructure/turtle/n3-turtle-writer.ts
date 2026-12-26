@@ -1,28 +1,33 @@
 import { createHash } from "node:crypto";
-import { DataFactory, Writer } from "n3";
+import { DataFactory, Writer, type Quad } from "n3";
 import type { AssertionTerm, EditResult, TurtleEdit, TurtleWriter } from "../../application/ports/turtle-parser.js";
 import { LatticeError } from "../../domain/errors.js";
-import { removeAssertion } from "./remove-assertion.js";
+import { renameEntity } from "./rename-entity.js";
+import { removeAssertions } from "./remove-assertion.js";
 
 export class N3TurtleWriter implements TurtleWriter {
-  edit({ document, added, removed }: TurtleEdit): EditResult {
+  edit({ document, added, removed, rename }: TurtleEdit): EditResult {
     try {
       let source = document;
-      for (const assertion of removed) source = removeAssertion({ document: source, removed: assertion });
+      if (removed.length) source = removeAssertions({ document: source, removed });
+      if (rename) source = renameEntity({ document: source, rename });
       const { namedNode, quad } = DataFactory;
       const writer = new Writer({ format: "Turtle" });
-      function term(input: AssertionTerm) {
+      function term(input: AssertionTerm): Quad["object"] {
         switch (input.kind) {
           case "iri": return namedNode(input.value);
           case "literal": return DataFactory.literal(input.value, input.datatype ? namedNode(input.datatype) : undefined);
-          case "list": return writer.list(input.items.map(iri => namedNode(iri)));
+          case "list": return writer.list(input.items.map(item => typeof item === "string" ? namedNode(item) : term(item)));
+          case "blank": return writer.blank(input.fields.map(field => ({
+            predicate: namedNode(field.predicate), object: term(field.object),
+          })));
         }
       }
       const triples = added.map(({ subject, predicate, object }) => quad(
-        namedNode(subject), namedNode(predicate),
-        object.kind === "blank" ? writer.blank(object.fields.map(field => ({
+        typeof subject === "string" ? namedNode(subject) : writer.blank(subject.fields.map(field => ({
           predicate: namedNode(field.predicate), object: term(field.object),
-        }))) : term(object),
+        }))), namedNode(predicate),
+        term(object),
       ));
       // Inline anonymous expressions avoid collisions with labels in the original document.
       const suffix = writer.quadsToString(triples);
@@ -30,7 +35,7 @@ export class N3TurtleWriter implements TurtleWriter {
       const revision = createHash("sha256").update(candidate, "utf8").digest("hex");
       return { ok: true, value: { document: candidate, revision } };
     } catch (cause) {
-      return { ok: false, error: new LatticeError({ code: removed.length ? "UNSUPPORTED_EDIT" : "UNSUPPORTED_MODEL", cause }) };
+      return { ok: false, error: new LatticeError({ code: removed.length || rename ? "UNSUPPORTED_EDIT" : "UNSUPPORTED_MODEL", cause }) };
     }
   }
 }
