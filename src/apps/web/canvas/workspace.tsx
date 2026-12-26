@@ -23,7 +23,7 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
   ), [check]);
   const properties = projection.objectProperties ?? [];
   const attributes = projection.dataProperties ?? [];
-  const selection = chosen !== null && (projection.classes.includes(chosen) ||
+  const selection = chosen !== null && (projection.classes.includes(chosen) || projection.individuals?.includes(chosen) ||
     properties.some(p => p.iri === chosen) || attributes.some(p => p.iri === chosen)) ? chosen : null;
   const classCount = projection.classes.length;
   const edgeCount = projection.subclassEdges.length + projection.disjointPairs.length + properties.length + (projection.equivalentPairs?.length ?? 0);
@@ -33,8 +33,9 @@ export function ModelWorkspace({ model }: { readonly model: Model }) {
     if (iri !== null) {
       const property = properties.find(p => p.iri === iri);
       const domainIri = property?.domainIri ?? attributes.find(p => p.iri === iri)?.domainIri;
+      const types = new Set(projection.facts?.flatMap(fact => fact.kind === "addType" && fact.iri === iri ? [fact.classIri] : []));
       const nodes = flow.getNodes().filter(({ data }) =>
-        data.iri === iri || data.iri === domainIri || data.iri === property?.rangeIri);
+        data.iri === iri || (typeof data.iri === "string" && types.has(data.iri)) || data.iri === domainIri || data.iri === property?.rangeIri);
       if (nodes.length) void flow.fitView({ nodes, maxZoom: 1.15, padding: 0.3 });
     }
   }

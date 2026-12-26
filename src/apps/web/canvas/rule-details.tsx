@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { ruleKey, type Rule } from "../../../domain/ontology/rule";
 import type { Inferences } from "../../../application/ports/ontology-validator";
 import type { Model } from "./model-client";
+import { describeRelation, terms } from "./terminology";
 import { iriLabel } from "./iri-label";
 
 type LinkProps = {
@@ -35,15 +36,16 @@ export function RuleDetails({ model, selection, choose }: LinkProps) {
 }
 
 export function InferenceDetails({ model, inferences, selection, choose }: LinkProps & { readonly inferences: Inferences }) {
-  const visible = new Set([...model.projection.classes, ...model.projection.objectProperties?.map(p => p.iri) ?? []]);
+  const visible = new Set([...model.projection.classes, ...model.projection.individuals ?? [],
+    ...model.projection.dataProperties?.map(p => p.iri) ?? [], ...model.projection.objectProperties?.map(p => p.iri) ?? []]);
   const items = conclusions(inferences).filter(item => !selection || item.iris.includes(selection));
   if (!items.length && !inferences.truncated) return null;
   return <section className="inspector-section conclusions">
-    <h3>Inferred by HermiT <span className="count">{items.length}</span></h3>
-    {inferences.truncated && <p role="status">The inference limit was reached. Only part of the result is shown.</p>}
-    <ul className="rule-list">{items.map(({ iris, label }) => {
+    <h3 title={terms.inferred.technical}>{terms.inferred.label} <span className="count">{items.length}</span></h3>
+    {inferences.truncated && <p role="status">HermiT reached the calculation limit. Only some conclusions are shown.</p>}
+    <ul className="rule-list">{items.map(({ iris, label, technical }) => {
       const target = iris.find(iri => iri !== selection && visible.has(iri)) ?? iris.find(iri => visible.has(iri));
-      const title = iris.join("\n");
+      const title = [technical, ...iris].join("\n");
       return <li key={JSON.stringify([iris, label])}>{target
         ? <button title={title} onClick={() => choose({ iri: target })}><span>{label}</span><ArrowUpRight size={14} /></button>
         : <p title={title}>{label}</p>}</li>;
@@ -51,22 +53,26 @@ export function InferenceDetails({ model, inferences, selection, choose }: LinkP
   </section>;
 }
 
+function relation({ kind, left, right }: Parameters<typeof describeRelation>[0]) {
+  const label = describeRelation({ kind, left: iriLabel({ iri: left }), right: iriLabel({ iri: right }) });
+  return { iris: [left, right], label, technical: terms[kind].technical };
+}
+
 export function conclusions(report: Inferences) {
   return [
-    ...report.subclassEdges.map(({ child, parent }) => ({
-      iris: [child, parent], label: iriLabel({ iri: child }) + " is a subclass of " + iriLabel({ iri: parent }),
+    ...report.subclassEdges.map(({ child, parent }) => relation({ kind: "subclass", left: child, right: parent })),
+    ...report.equivalentPairs.map(([left, right]) => relation({ kind: "equivalent", left, right })),
+    ...report.disjointPairs.map(([left, right]) => relation({ kind: "disjoint", left, right })),
+    ...report.individualTypes.map(({ individual, classIri }) => relation({ kind: "instance", left: individual, right: classIri })),
+    ...(report.sameIndividuals ?? []).map(([a, b]) => ({
+      technical: "owl:sameAs", iris: [a, b], label: iriLabel({ iri: a }) + " is the same as " + iriLabel({ iri: b }),
     })),
-    ...report.equivalentPairs.map(([a, b]) => ({
-      iris: [a, b], label: iriLabel({ iri: a }) + " is equivalent to " + iriLabel({ iri: b }),
-    })),
-    ...report.disjointPairs.map(([a, b]) => ({
-      iris: [a, b], label: iriLabel({ iri: a }) + " is disjoint with " + iriLabel({ iri: b }),
-    })),
-    ...report.individualTypes.map(({ individual, classIri }) => ({
-      iris: [individual, classIri], label: iriLabel({ iri: individual }) + " is an instance of " + iriLabel({ iri: classIri }),
+    ...(report.dataAssertions ?? []).map(({ subject, propertyIri, value, datatypeIri }) => ({
+      technical: "Data property assertion", iris: [subject, propertyIri], label: iriLabel({ iri: subject }) + " → " + iriLabel({ iri: propertyIri }) +
+        " → " + JSON.stringify(value) + " (" + iriLabel({ iri: datatypeIri }) + ")",
     })),
     ...report.objectAssertions.map(({ subject, propertyIri, object }) => ({
-      iris: [subject, propertyIri, object], label: [subject, propertyIri, object].map(iri => iriLabel({ iri })).join(" → "),
+      technical: "Object property assertion", iris: [subject, propertyIri, object], label: [subject, propertyIri, object].map(iri => iriLabel({ iri })).join(" → "),
     })),
   ];
 }
