@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +14,7 @@ async function createProject({ destination }: { readonly destination: string }):
   await mkdir(destination);
   try {
     await mkdir(join(destination, ".lattice"));
+    await writeFile(join(destination, ".gitignore"), ".lattice/.validation-cache.json*\n");
     await copyFile(composeFile, join(destination, "compose.yaml"));
     await copyFile(ontologyFile, join(destination, ".lattice/ontology.ttl"));
     const skill = ".agents/skills/lattice-discovery/SKILL.md";
@@ -21,7 +22,7 @@ async function createProject({ destination }: { readonly destination: string }):
     await copyFile(skillFile, join(destination, skill));
     const options = { cwd: destination, stdio: "pipe" } as const;
     execFileSync("git", ["init", "-b", "main"], options);
-    execFileSync("git", ["add", "--", "compose.yaml", ".lattice/ontology.ttl", skill], options);
+    execFileSync("git", ["add", "--", ".gitignore", "compose.yaml", ".lattice/ontology.ttl", skill], options);
     execFileSync("git", [
       "-c", "user.name=Lattice demo", "-c", "user.email=demo@lattice.local",
       "-c", "commit.gpgSign=false", "commit", "-m", "Seed the online store",

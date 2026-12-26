@@ -3,3 +3,4 @@ node_modules/
 /.dev/
 .env
 .env.local
+**/.lattice/.validation-cache.json*

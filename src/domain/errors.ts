@@ -30,6 +30,7 @@ const messages = {
   CHANGE_REJECTED: "The candidate failed validation. Review the findings before proposing a change.",
   PREVIEW_ONTOLOGY_CHANGE_FAILED: "The change preview failed unexpectedly.",
   APPLY_ONTOLOGY_CHANGE_FAILED: "The change failed unexpectedly. Reread the ontology before retrying.",
+  CACHE_UNAVAILABLE: "The local validation cache is unavailable.",
   VALIDATOR_BUSY: "A validation is already running. Retry after it finishes.",
   VALIDATOR_UNAVAILABLE: "The Java validator is unavailable. Use the Lattice image.",
   VALIDATOR_TIMEOUT: "The validator exceeded its time limit.",
