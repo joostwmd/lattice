@@ -1,3 +1,4 @@
+import { FileValidationCache } from "../../infrastructure/filesystem/file-validation-cache.js";
 import { basename, dirname, resolve } from "node:path";
 import { FileOntologyRepository } from "../../infrastructure/filesystem/file-ontology-repository.js";
 import { HermitOntologyValidator } from "../../infrastructure/hermit/hermit-ontology-validator.js";
@@ -22,7 +23,7 @@ function main() {
     hostname, project, webDir: resolve("dist/web"),
     apiPort: port({ key: "LATTICE_PORT", fallback: 4310 }),
     mcpPort: port({ key: "LATTICE_MCP_PORT", fallback: 4311 }),
-    repository, revisionSource: repository,
+    repository, revisionSource: repository, cache: new FileValidationCache({ modelDir }),
     parser: new N3TurtleParser(),
     writer: new N3TurtleWriter(),
     validator: new HermitOntologyValidator(),

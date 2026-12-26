@@ -1,3 +1,4 @@
+import type { ValidationCache } from "../../application/ports/validation-cache.js";
 import { Hono } from "hono";
 import type { OntologyRevisionSource, OntologyStore } from "../../application/ports/ontology-repository.js";
 import type { OntologyValidator } from "../../application/ports/ontology-validator.js";
@@ -21,6 +22,7 @@ interface ListenerOptions {
   readonly parser: TurtleParser;
   readonly writer: TurtleWriter;
   readonly validator: OntologyValidator;
+  readonly cache?: ValidationCache;
   readonly revisionSource?: OntologyRevisionSource;
   readonly pollIntervalMs?: number;
 }
@@ -52,7 +54,7 @@ function listen({ hostname, port, routes }: { readonly hostname: string; readonl
 export function startListeners(options: ListenerOptions) {
   const { project, webDir, repository, parser, validator, hostname, apiPort, mcpPort } = options;
   if (apiPort !== 0 && apiPort === mcpPort) throw new Error("Use different ports for the API and MCP.");
-  const latestValidation = new LatestValidation();
+  const latestValidation = new LatestValidation({ cache: options.cache });
   const dependencies = { repository, parser };
   const changeDependencies = { ...dependencies, validator, writer: options.writer };
   const canvas = createApiRoutes({ project, webDir, dependencies, latestValidation });
@@ -60,7 +62,7 @@ export function startListeners(options: ListenerOptions) {
     return new ValidateOntology({ query, dependencies: { repository, validator } }).execute();
   }
   const automatic = options.revisionSource && new AutomaticValidation({
-    revisionSource: options.revisionSource, latestValidation, intervalMs: options.pollIntervalMs ?? 1000, check,
+    revisionSource: options.revisionSource, cache: options.cache, latestValidation, intervalMs: options.pollIntervalMs ?? 1000, check,
   });
   function foreground<T>({ run }: { readonly run: () => Promise<T> }) {
     return automatic ? automatic.foregroundCheck({ run }) : run();
@@ -78,7 +80,7 @@ export function startListeners(options: ListenerOptions) {
     apply: ({ command }) => foreground({
       async run() {
         const result = await new ApplyOntologyChange({ command, dependencies: changeDependencies }).execute();
-        if (result.ok) latestValidation.recordSaved(result.value);
+        if (result.ok) await latestValidation.recordSaved(result.value);
         return result;
       },
     }),

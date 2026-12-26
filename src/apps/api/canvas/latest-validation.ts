@@ -1,3 +1,4 @@
+import type { ValidationCache } from "../../../application/ports/validation-cache.js";
 import { randomUUID } from "node:crypto";
 import type { AppliedChange } from "../../../application/use-cases/apply-ontology-change/contract.js";
 import { ValidationRunError } from "../../../application/use-cases/validate-ontology/contract.js";
@@ -10,9 +11,18 @@ export class LatestValidation {
   private started = 0;
   private recorded = 0;
 
-  recordSaved({ revision, report }: Pick<AppliedChange, "revision" | "report">) {
+  private writes = Promise.resolve();
+
+  constructor(private readonly options: { readonly cache?: ValidationCache | undefined } = {}) {}
+
+  restore({ revision, report }: Pick<AppliedChange, "revision" | "report">) {
     this.recorded = ++this.started;
     this.latest = { checkId: randomUUID(), revision, state: "completed", report };
+  }
+
+  async recordSaved(input: Pick<AppliedChange, "revision" | "report">) {
+    this.restore(input);
+    await this.persist(input);
   }
 
   async observe({ revision, result }: { readonly revision?: string; readonly result: ReturnType<ValidateOntology["execute"]> }) {
@@ -34,7 +44,18 @@ export class LatestValidation {
       return outcome;
     }
     this.recorded = sequence;
+    if (this.latest.state === "completed") await this.persist(this.latest);
     return outcome;
+  }
+
+  private persist({ revision, report }: Pick<AppliedChange, "revision" | "report">) {
+    const cache = this.options.cache;
+    if (!cache) return;
+    this.writes = this.writes.then(async () => {
+      const result = await cache.save({ revision, report });
+      if (!result.ok) console.error(result.error.message);
+    }).catch(() => console.error("Could not save the validation cache."));
+    return this.writes;
   }
 
   forRevision({ revision }: { readonly revision: string }) {

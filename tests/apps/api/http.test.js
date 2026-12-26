@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FileOntologyRepository } from "../../../src/infrastructure/filesystem/file-ontology-repository.ts";
+import { FileValidationCache } from "../../../src/infrastructure/filesystem/file-validation-cache.ts";
 import { N3TurtleParser } from "../../../src/infrastructure/turtle/n3-turtle-parser.ts";
 import { N3TurtleWriter } from "../../../src/infrastructure/turtle/n3-turtle-writer.ts";
 import { startListeners } from "../../../src/apps/local/listeners.ts";
@@ -35,14 +36,14 @@ function fixture() {
   return { root, modelDir, webDir, file };
 }
 
-async function listen({ modelDir, webDir, validator, watch = false }) {
+async function listen({ modelDir, webDir, validator, cache, watch = false }) {
   const repository = new FileOntologyRepository({ modelDir });
   const { api, mcp, stop } = startListeners({
     hostname: "127.0.0.1", apiPort: 0, mcpPort: 0,
     repository, ...(watch ? { revisionSource: repository, pollIntervalMs: 15 } : {}),
     parser: new N3TurtleParser(),
     writer: new N3TurtleWriter(),
-    validator, project: "online store", webDir,
+    validator, cache, project: "online store", webDir,
   });
   cleanup.push(() => stop({ force: true }));
   return { url: `http://127.0.0.1:${api.port}`, mcpUrl: `http://127.0.0.1:${mcp.port}` };
@@ -236,6 +237,72 @@ async function waitForCheck({ url, state }) {
   }
   throw new Error(`No ${state} validation on the displayed revision`);
 }
+
+test("restart restores only the current saved calculation, previews skip the cache and apply revalidates", async () => {
+  const project = fixture();
+  const cache = new FileValidationCache(project);
+  const file = join(project.modelDir, ".validation-cache.json");
+  const revision = createHash("sha256").update(store).digest("hex");
+  const report = { ...passed, inferences: { subclassEdges: [{ child: ebook, parent: product }], disjointPairs: [],
+    equivalentPairs: [], individualTypes: [], objectAssertions: [], truncated: false } };
+  const documents = [];
+  const validator = { async check({ document }) {
+    documents.push(document);
+    return { ok: true, value: report };
+  } };
+  expect((await cache.save({ revision, report })).ok).toBe(true);
+  const bytes = readFileSync(file);
+  const { url, mcpUrl } = await listen({ ...project, validator, cache, watch: true });
+  const restored = await waitForCheck({ url, state: "completed" });
+  expect(restored.report).toEqual(report);
+  expect(documents).toHaveLength(0);
+  const client = await connect({ mcpUrl });
+  const call = async (name, args = {}) => (await client.callTool({ name, arguments: args })).structuredContent;
+  expect((await call("read_ontology")).report).toEqual(report);
+  expect((await call("validate_ontology")).revision).toBe(revision);
+  expect(readFileSync(file)).toEqual(bytes);
+  const args = { expectedRevision: revision, reason: "A real book", change: { kind: "batch", changes: [
+    { kind: "addIndividual", iri: ns + "book" }, { kind: "addType", iri: ns + "book", classIri: ebook },
+  ] } };
+  const preview = await call("preview_ontology_change", args);
+  expect(preview.canApply).toBe(true);
+  expect(readFileSync(file)).toEqual(bytes);
+  expect(readFileSync(project.file)).toEqual(store);
+  const result = await call("apply_ontology_change", { ...args, expectedCandidateRevision: preview.candidateRevision });
+  expect(result.revision).toBe(preview.candidateRevision);
+  expect(documents).toEqual([store.toString(), readFileSync(project.file, "utf8"), readFileSync(project.file, "utf8")]);
+  expect((await cache.load({ revision })).value).toBeNull();
+  expect((await cache.load(result)).value).toEqual(report);
+  const canvas = await (await fetch(url + "/api/model")).json();
+  expect(canvas.projection.individuals).toEqual([ns + "book"]);
+  expect(canvas.latestValidation.revision).toBe(result.revision);
+});
+
+test("truncated, outdated or modified cache entries force a new automatic check", async () => {
+  const project = fixture();
+  const cache = new FileValidationCache(project);
+  const file = join(project.modelDir, ".validation-cache.json");
+  const revision = createHash("sha256").update(store).digest("hex");
+  const report = { profile: "passed", consistency: "failed", classSatisfiability: "not-run",
+    findings: [{ code: "INCONSISTENT_ONTOLOGY", axioms: ["Example premise"] }] };
+  expect((await cache.save({ revision, report })).ok).toBe(true);
+  const text = readFileSync(file, "utf8");
+  for (const broken of [text.slice(0, 15), text.replace("lattice-v", "obsolete-v"), text.replace("Example", "Modified")]) {
+    writeFileSync(file, broken);
+    expect(await cache.load({ revision })).toEqual({ ok: true, value: null });
+  }
+  let checks = 0;
+  const validator = { async check() {
+    checks++;
+    return { ok: false, error: new LatticeError({ code: "VALIDATOR_TIMEOUT" }) };
+  } };
+  const before = readFileSync(file);
+  const { url } = await listen({ ...project, validator, cache, watch: true });
+  expect((await waitForCheck({ url, state: "failed" })).error.code).toBe("VALIDATOR_TIMEOUT");
+  expect(checks).toBe(1);
+  expect(readFileSync(file)).toEqual(before);
+  expect(readFileSync(project.file)).toEqual(store);
+});
 
 test("startup checks the saved file without a client, coalesces edits and discards a late result", async () => {
   const project = fixture();
