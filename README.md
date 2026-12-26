@@ -35,9 +35,9 @@ To check a specific revision, append `--expected-revision <sha256>`. Lattice has
 
 Validation accepts self-contained Turtle with absolute IRIs or an explicit base. Imports, SWRL rules, and unsupported datatypes are rejected. The input limit is 1 MiB. The server runs one validator at a time, with a 15-second deadline, a 256 MiB JVM heap, and a 256 KiB limit on each output stream. The standalone CLI returns its report to the terminal.
 
-The server checks the saved ontology on startup, even with no browser connected. It polls the mounted file's SHA-256 revision about once a second while idle. Changing the bytes triggers a fresh check, including when an editor replaces the whole file. Edits made during a check are picked up together on the next poll. A successful MCP apply supplies the report for the saved revision, so the server skips a second check. Previews stay private.
+On startup the server restores a matching completed check or validates the saved ontology, even with no browser connected. It polls the mounted file's SHA-256 revision about once a second while idle. Changing the bytes triggers a fresh check, including when an editor replaces the whole file. Edits made during a check are picked up together on the next poll. A successful MCP apply supplies the report for the saved revision, so the server skips a second check. Previews stay private.
 
-The read-only canvas refreshes automatically and shows **Validating…** while it waits for a report matching the displayed revision. Select a flagged class in the inspector to focus its node. A failed check stays visible until a retry or edit. Use `validate_ontology` to retry explicitly. Reports stay in memory and are rebuilt on restart. The Docker image includes HermiT. Running the server directly requires the Java runner at the configured image path for validation.
+The read-only canvas refreshes automatically and shows **Validating…** while it waits for a report matching the displayed revision. Select an impossible type in the inspector to focus its node. A failed check stays visible until a retry or edit. Use `validate_ontology` to retry explicitly. The Docker image includes HermiT. Running the server directly requires the Java runner at the configured image path for validation.
 
 To run the reasoning fixtures against the built image:
 
@@ -45,13 +45,21 @@ To run the reasoning fixtures against the built image:
 bun tests/infrastructure/hermit/docker-check.ts lattice:dev
 ```
 
+### Saved calculations
+
+The server saves the last completed validation, findings and bounded inferences as `.lattice/.validation-cache.json`. Keep `.lattice/.validation-cache.json*` out of Git. The cache can contain project facts. It is disposable and stores one revision. The original Turtle remains authoritative. The CLI, previews, rejected changes and failed executions leave the cache alone.
+
+The cache key includes the SHA-256 of the exact Turtle bytes and the version of OWLAPI, HermiT and the Lattice calculation policy. Serialization has stable field order and omits timing and request IDs. A checksum helps detect accidental corruption. Treat the local cache as trusted project data for display only. A missing, damaged or outdated cache triggers a new check. A read-only mount still allows validation in memory. Explicit validation and every apply run HermiT again.
+
+For an impossible named class or an inconsistent ontology, expand **Why this fails** when available. The optional `findings[].axioms` lists one set of jointly conflicting premises. Lattice retests sorted logical axioms with HermiT and keeps a premise only when removing it would resolve the finding. Another independent cause can exist. Explanations use a shared budget of 64 premise tests and 8,192 characters per report, skip anonymous individuals and share the validator deadline. A missing explanation never turns a finding into a pass.
+
 ### Inspect inferences
 
-Turn on **Inferred** above the graph to see HermiT's conclusions as dashed purple links. Hide **Asserted** to isolate the inferred relationships. The inspector lists the conclusions for the model or current selection, including facts about individuals. For the clean store, Ebook is a subclass of Product via DigitalProduct. It is also disjoint with PhysicalProduct.
+Turn on **Logically derived** above the graph to see HermiT's conclusions as dashed purple links. Hide **Explicitly defined** to isolate the inferred relationships. The inspector lists the conclusions for the model or current selection, including facts about individuals. In the clean store, Ebook is a type of Product via DigitalProduct. Ebook and PhysicalProduct cannot overlap. Hover over the legend or an inspector heading for the underlying OWL term.
 
-The same Java process extracts consequences after checking consistency. The browser switches layers locally. The server caches the report by saved revision in memory. The MCP `read_ontology` result includes a `report` when one has completed for that exact revision. `validation: "not-run"` refers to the read operation itself. The canvas receives the report in `latestValidation`. Preview reports belong to the candidate only. No inferred fact is written to Turtle.
+The same Java process extracts consequences after checking consistency. The browser switches layers locally. The server keeps the current report in memory and restores matching calculations on restart. The MCP `read_ontology` result includes a `report` when one has completed for that exact revision. `validation: "not-run"` refers to the read operation itself. The canvas receives the report in `latestValidation`. Preview reports belong to the candidate only. No inferred fact is written to Turtle.
 
-Look under `report.inferences` for `subclassEdges`, `equivalentPairs`, `disjointPairs`, `individualTypes` and `objectAssertions`. The runner omits explicit facts, built-in classes and impossible classes. A failed profile or consistency check skips extraction. Extraction stops at 512 entries, 128 KiB of entries or 4,096 reasoner queries. When `truncated` is true the result is partial. The existing process timeout and output limit still apply.
+Look under `report.inferences` for `subclassEdges`, `equivalentPairs`, `disjointPairs`, `individualTypes` and `objectAssertions`. When present, `sameIndividuals` and `dataAssertions` show additional identities and typed values returned by HermiT. The runner omits explicit facts, built-in classes and impossible classes. A failed profile or consistency check skips extraction. Extraction stops at 512 entries, 128 KiB of entries or 4,096 reasoner queries. When `truncated` is true the result is partial. The existing process timeout and output limit still apply.
 
 ### Connect a coding agent
 
@@ -95,6 +103,21 @@ The same `change` object works with `preview_ontology_change` and `apply_ontolog
 | `addRestriction` | `iri`, `propertyIri`, `restriction`, optional `equivalent` | Constrain a class or define it by a property restriction. |
 | `addInverseOf` | `iri`, `inverseIri` | Link two declared object properties in opposite directions. |
 | `defineClassExpression` | `iri`, `operator`, `memberIris` | Define a class as a union or intersection of named classes. |
+| `addIndividual` | `iri`, optional `classIri` | Declare a named individual, optionally with its first type. |
+| `addType` | `iri`, `classIri` | Assert another class membership. |
+| `addObjectAssertion` | `iri`, `propertyIri`, `objectIri` | Relate two individuals. Set `negative: true` to explicitly deny the link. |
+| `addDataAssertion` | `iri`, `propertyIri`, `value`, `datatypeIri` | Assert a typed value using its lexical string and full XSD IRI. Set `negative: true` to deny that value. |
+| `addSameAs`, `addDifferentFrom` | `iri`, `otherIri` | Assert identity or distinctness. Different names alone allow identity. |
+| `addEquivalentClass`, `removeEquivalentClass` | `iri`, `otherIri` | Add or remove explicit equivalence of two named classes. |
+| `addClassExpression` | `iri`, `expression`, optional `equivalent` | Add a nested condition or a complete definition. |
+| `addPropertyCharacteristic` | `iri`, `characteristic` | Constrain a property. |
+| `addPropertyRelation` | `iri`, `otherIri`, `relation` | Link properties of the same kind. |
+| `addPropertyChain` | `iri`, `propertyIris` | Assert that following the ordered object properties implies the target property. |
+| `addKey` | `iri`, `propertyIris` | Identify named instances of a class by shared values for each key property. |
+| `removeRule`, `removeFact` | `rule` or `fact` from the read projection | Remove an asserted rule or fact. |
+| `renameEntity` | `iri`, `newIri` | Change the identifier of a class, property or individual and its RDF references. |
+| `removeEntity` | `iri` | Remove an unused declaration and its domain, range and supported decision annotations. |
+| `batch` | `changes` | Preview or apply 1–32 ordered changes together. |
 | `defineAggregate` | `rootIri`, `context`, `name`, `invariants` | Record an aggregate rooted at an existing class. |
 
 For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
@@ -132,6 +155,32 @@ To add a new subclass, preview and apply a request like this one.
 }
 ```
 
+With `negative: true`, object and data facts use standard `owl:NegativePropertyAssertion`. Under OWL's open-world semantics, an absent fact is unknown. An explicit denial conflicts with an asserted or entailed positive fact.
+
+### Test a scenario without saving
+
+On the clean store fixture, send the following to `preview_ontology_change` using the revision from `read_ontology`.
+
+```json
+{
+  "expectedRevision": "<current SHA-256>",
+  "reason": "Check whether the same ebook can also be a physical product.",
+  "change": {
+    "kind": "batch",
+    "changes": [
+      { "kind": "addIndividual", "iri": "https://example.com/store#book42", "classIri": "https://example.com/store#Ebook" },
+      { "kind": "addType", "iri": "https://example.com/store#book42", "classIri": "https://example.com/store#PhysicalProduct" }
+    ]
+  }
+}
+```
+
+This returns `canApply: false` with an inconsistency. Stop after preview for hypothetical examples. To explore a passing scenario, omit the second step and inspect the inferred types DigitalProduct and Product. After a save, select an item under **Examples** to see its explicitly defined facts and enable **Logically derived** for the conclusions. The read projection exposes `individuals` and `facts` separately from the report.
+
+Each step sees previous steps. The batch shares one reason, one final HermiT check and one conditional save. Nested batches are rejected. The diff lists the additions, removals and any `renamed` mappings across the ordered steps. To replace a rule, remove the exact projected rule and add its replacement in the same batch. A failed step, revision mismatch or rejected final candidate leaves the saved ontology untouched.
+
+Removals work on explicit statements, including supported inline expressions and lists. Unsafe source edits such as a shared blank node fail with `UNSUPPORTED_EDIT`. Remove references before deleting an entity. Renames update structured rule references and preserve comments and free text. Lattice records fact and lifecycle decisions as JSON literals on the declared OWL annotation property `urn:lattice:editReason`. Earlier decisions may retain old values after removal. Use synthetic records for examples.
+
 ### Object properties
 
 Once Customer and Order exist, preview the relationship a customer uses to place an order. Use a fresh absolute property IRI. Several properties can share endpoints, and both endpoints can be the same class.
@@ -151,7 +200,7 @@ Once Customer and Order exist, preview the relationship a customer uses to place
 
 The change adds an `owl:ObjectProperty`, its `rdfs:domain` and `rdfs:range`, and the reason as a `urn:lattice:propertyReason` annotation. Given `:alice :places :order1`, HermiT can infer that Alice is a Customer and order1 is an Order. A conflicting disjoint type can make the ontology inconsistent. The declaration alone allows a customer with zero orders.
 
-The read projection exposes `objectProperties` and `propertyDecisions` when present. Select a blue arrow or its label to inspect the property IRI, reason, domain and range. The arrow shows the declared domain and range. It makes no claim that any individual orders exist. Class details list incoming and outgoing properties.
+The read projection exposes `objectProperties` and `propertyDecisions` when present. Select a blue arrow or its label to inspect the property IRI, reason, domain and range. The arrow shows the declared domain and range. It makes no claim that any individual orders exist. The type inspector lists incoming and outgoing relationships.
 
 The canvas supports explicitly declared object properties with one named domain and one named range. External definitions with missing, multiple or anonymous endpoints stay in Turtle and produce coverage warnings. Multiple domains or ranges have intersection semantics, so drawing independent arrows for them could be misleading.
 
@@ -174,7 +223,7 @@ Use `defineDataProperty` with a fresh property IRI, an existing class IRI and a 
 
 The supported XML Schema datatypes are `string`, `integer`, `decimal`, `boolean` and `dateTime`. Each uses the namespace `http://www.w3.org/2001/XMLSchema#`. Apply writes an `owl:DatatypeProperty` declaration, `rdfs:domain`, `rdfs:range` and a `urn:lattice:propertyReason` annotation to the same Turtle file.
 
-The read projection lists these declarations in `dataProperties` and their reasons in `propertyDecisions`. Class cards show up to five directly declared attributes. Select a row to inspect its full IRI, datatype, reason and domain. The class inspector lists every attribute. Unsupported datatypes and ambiguous definitions produce coverage warnings and remain in the file.
+The read projection lists these declarations in `dataProperties` and their reasons in `propertyDecisions`. Type cards show up to five directly declared attributes. Select a row to inspect its full IRI, datatype, reason and domain. The type inspector lists every attribute. Unsupported datatypes and ambiguous definitions produce coverage warnings and remain in the file.
 
 With that declaration, a price of `19.99` is compatible with the decimal range. Asserting `:book42 :price "expensive" .` makes the ontology inconsistent. The declaration alone allows a product without a recorded price and places no limit on how many prices a product can have.
 
@@ -220,9 +269,38 @@ Declare both object properties first. If Customer places Order and Order placedB
 }
 ```
 
-Given `:alice :places :order1 .`, HermiT can now infer `:order1 :placedBy :alice .` Select the inverse rule in the property inspector to navigate to the other property.
+Given `:alice :places :order1 .`, HermiT can now infer `:order1 :placedBy :alice .` Select the reverse relationship in the relationship inspector to navigate to the other property.
 
-These changes append standard OWL axioms and a `urn:lattice:ruleDecision` annotation preserving the reason. Reads expose `projection.rules` and `projection.ruleDecisions`. The supported editor handles one restriction or one flat named-class expression at a time. Unrecognized structures remain in the file with coverage warnings. Editing or removing these rules directly through MCP is outside this slice.
+These changes append standard OWL axioms and a `urn:lattice:ruleDecision` annotation preserving the reason. Reads expose `projection.rules` and `projection.ruleDecisions`. Unrecognized structures remain in the file with coverage warnings.
+
+### Nested expressions and property rules
+
+For example, define a Buyer as a Customer who places some Order. Declare the classes and property first. Use this `change` in a preview.
+
+```json
+{
+  "kind": "addClassExpression",
+  "iri": "https://example.com/store#Buyer",
+  "equivalent": true,
+  "expression": {
+    "kind": "intersectionOf",
+    "members": [
+      { "kind": "class", "iri": "https://example.com/store#Customer" },
+      {
+        "kind": "restriction",
+        "propertyIri": "https://example.com/store#places",
+        "restriction": { "kind": "someValuesFrom", "targetIri": "https://example.com/store#Order" }
+      }
+    ]
+  }
+}
+```
+
+Combine `intersectionOf` and `unionOf` with `members`, `complementOf` with an `operand`, and `oneOf` with `individualIris`. Expressions allow 8 levels and 128 nodes. Use `addRestriction` for a standalone restriction. Its `hasSelf` form requires an object property that links the individual to itself.
+
+Object properties accept `FunctionalProperty`, `InverseFunctionalProperty`, `TransitiveProperty`, `SymmetricProperty`, `AsymmetricProperty`, `ReflexiveProperty` and `IrreflexiveProperty`. Data properties accept `FunctionalProperty`. For relations use `subPropertyOf`, `equivalentProperty` or `propertyDisjointWith`. Property chains require at least two object property IRIs. Keys allow object and data properties. A key can imply identity between named individuals. It does not require an explicit value on every record.
+
+The typed editor covers the operations listed here. OWLAPI checks the OWL 2 DL profile of the complete candidate, including restrictions on combining cardinality with transitive properties.
 
 ### Aggregate decisions
 
@@ -311,4 +389,4 @@ const result = await new ReadOntology({
 
 The [UseCase base class](src/application/execution/use-case.ts) validates the input before calling the operation's handler. A schema mismatch returns a failed `Result` with code `INVALID_USE_CASE_INPUT`. Expected repository and syntax failures also travel in `Result.error`. Each [LatticeError](src/domain/errors.ts) serializes to a stable code and public message. An unexpected exception rejects the read with `READ_ONTOLOGY_FAILED` and retains its cause for diagnostics.
 
-The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes, explicit subclass and disjointness relationships, and object and data properties with one named domain and a supported range. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
+The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes, explicit subclass and disjointness relationships, object and data properties with one named domain and a supported range, supported rules, individuals and asserted facts. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
