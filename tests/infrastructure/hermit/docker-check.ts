@@ -91,10 +91,14 @@ try {
   assert.ok(limited.subclassEdges.length <= 512);
   const impossible = validate({ document: overlap, exit: 1 });
   assert.equal(impossible.consistency, "passed");
+  assert.equal(impossible.findings[0].axioms.length, 3);
+  assert.deepEqual(impossible.findings, validate({ document: overlap, exit: 1 }).findings);
   assert.deepEqual(impossible.unsatisfiableClasses, ["https://example.com/store#Ebook"]);
   assert.deepEqual(impossible.inferences.subclassEdges, []);
   const inconsistent = validate({ document: asserted, exit: 1 });
   assert.equal(inconsistent.consistency, "failed");
+  assert.equal(inconsistent.findings[0].axioms.length, 4);
+  assert.ok(inconsistent.findings[0].axioms.some((a: string) => a.includes(ns + "book42")));
   assert.equal(inconsistent.classSatisfiability, "not-run");
   assert.equal(inconsistent.unsatisfiableClasses, undefined);
   assert.equal(inconsistent.inferences, undefined);

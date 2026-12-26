@@ -7,6 +7,7 @@ const passed = z.literal("passed");
 const failed = z.literal("failed");
 const skipped = z.literal("not-run");
 
+const axioms = z.array(z.string().min(1)).min(1).max(64).optional();
 const pair = z.tuple([iri, iri]).refine(([left, right]) => left !== right);
 const inferencesSchema = z.strictObject({
   subclassEdges: z.array(z.strictObject({ child: iri, parent: iri }).refine(edge => edge.child !== edge.parent)),
@@ -26,7 +27,7 @@ export const validationReportSchema = z.union([
   }),
   z.strictObject({
     profile: passed, consistency: failed, classSatisfiability: skipped,
-    findings: z.tuple([z.strictObject({ code: z.literal("INCONSISTENT_ONTOLOGY") })]),
+    findings: z.tuple([z.strictObject({ code: z.literal("INCONSISTENT_ONTOLOGY"), axioms })]),
   }),
   z.strictObject({
     profile: passed, consistency: passed, classSatisfiability: passed,
@@ -35,7 +36,7 @@ export const validationReportSchema = z.union([
   z.strictObject({
     profile: passed, consistency: passed, classSatisfiability: failed,
     unsatisfiableClasses: z.array(iri).min(1), inferences: inferencesSchema.optional(),
-    findings: z.array(z.strictObject({ code: z.literal("UNSATISFIABLE_CLASS"), iri })).min(1),
+    findings: z.array(z.strictObject({ code: z.literal("UNSATISFIABLE_CLASS"), iri, axioms })).min(1),
   }).refine(({ findings, unsatisfiableClasses }) =>
     findings.length === unsatisfiableClasses.length && new Set(unsatisfiableClasses).size === findings.length
     && findings.every(({ iri }, index) => iri === unsatisfiableClasses[index])),

@@ -89,11 +89,12 @@ public final class ValidatorMain {
                           "findings", findings);
         }
 
+        var explanation = new Explanation(ontology);
         var reasoner = new ReasonerFactory().createReasoner(ontology);
         try {
             if (!reasoner.isConsistent()) return Map.of(
                 "profile", "passed", "consistency", "failed", "classSatisfiability", "not-run",
-                "findings", List.of(Map.of("code", "INCONSISTENT_ONTOLOGY")));
+                "findings", List.of(explanation.finding(java.util.Optional.empty())));
             var unsatisfiable = reasoner.getUnsatisfiableClasses().getEntitiesMinusBottom();
             var impossible = unsatisfiable.stream()
                 .map(c -> c.getIRI().toString()).sorted().toList();
@@ -101,7 +102,7 @@ public final class ValidatorMain {
             return Map.of("profile", "passed", "consistency", "passed",
                           "classSatisfiability", impossible.isEmpty() ? "passed" : "failed",
                           "unsatisfiableClasses", impossible, "inferences", inferences,
-                          "findings", impossible.stream().map(iri -> Map.of("code", "UNSATISFIABLE_CLASS", "iri", iri)).toList());
+                          "findings", impossible.stream().map(iri -> explanation.finding(java.util.Optional.of(iri))).toList());
         } finally {
             reasoner.dispose();
         }
