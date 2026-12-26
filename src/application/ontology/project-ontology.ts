@@ -1,3 +1,4 @@
+import type { Rule } from "../../domain/ontology/rule.js";
 import { readFacts, type FactObserver } from "./fact-mapper.js";
 import { readRules } from "./rule-mapper.js";
 import type { RdfStatement } from "../ports/turtle-parser.js";
@@ -25,9 +26,10 @@ function orderedPairs({ index }: { readonly index: RelationIndex }): [string, st
   return pairs;
 }
 
-export function projectOntology({ statements, onFact }: {
+export function projectOntology({ statements, onRule, onFact }: {
   readonly onFact?: FactObserver;
   readonly statements: readonly RdfStatement[];
+  readonly onRule?: (input: { readonly rule: Rule; readonly statement: RdfStatement }) => void;
 }) {
   const classes = new Set<string>();
   const subclasses: RelationIndex = new Map();
@@ -75,7 +77,7 @@ export function projectOntology({ statements, onFact }: {
   for (const { domainIri } of dataProperties) classes.add(domainIri);
   const properties = new Map([...objectProperties, ...dataProperties].map(p => [p.iri, p]));
   const facts = readFacts({ statements: remaining, classes, properties, consumed, onFact });
-  const rules = readRules({ statements: remaining, classes, properties, consumed });
+  const rules = readRules({ statements: remaining, classes, properties, consumed, onRule, individuals: new Set(facts.individuals) });
   const omittedPredicates = new Set(remaining.filter(statement => !consumed.has(statement)).map(item => item.predicate));
   const predicateWarnings = [...omittedPredicates].sort().map(predicate =>
     `Some statements with predicate <${predicate}> are outside the supported projection.`

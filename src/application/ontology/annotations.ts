@@ -16,6 +16,11 @@ const removalProperty = "urn:lattice:removedSubclassOf";
 const relationshipProperty = "urn:lattice:relationshipDecision";
 const ruleProperty = "urn:lattice:ruleDecision";
 const annotationProperties = {
+  addKey: ruleProperty,
+  addPropertyChain: ruleProperty,
+  addClassExpression: ruleProperty,
+  addPropertyCharacteristic: ruleProperty,
+  addPropertyRelation: ruleProperty,
   addInverseOf: ruleProperty,
   addRestriction: ruleProperty,
   defineClassExpression: ruleProperty,
@@ -112,7 +117,9 @@ export function changeAssertions({ statements, change, reason }: {
   if (!statements.some(statement => statement.subject.value === property && isDeclaration(statement))) {
     assertions.push({ subject: property, predicate: rdfType, object: { kind: "iri", value: annotationType } });
   }
-  if (change.kind === "addRestriction" || change.kind === "defineClassExpression" || change.kind === "addInverseOf") {
+  if (change.kind === "addPropertyChain" || change.kind === "addKey"
+    || change.kind === "addClassExpression" || change.kind === "addPropertyCharacteristic" || change.kind === "addPropertyRelation"
+    || change.kind === "addRestriction" || change.kind === "defineClassExpression" || change.kind === "addInverseOf") {
     assertions.push(ruleAssertion({ rule: change, statements }));
     const value = JSON.stringify({ rule: change, reason });
     assertions.push({ subject: change.iri, predicate: property, object: { kind: "literal", value } });

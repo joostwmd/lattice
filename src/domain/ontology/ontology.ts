@@ -62,6 +62,7 @@ function disjointKey({ iri, otherIri }: { readonly iri: ConceptIri; readonly oth
 }
 
 export class Ontology {
+  private readonly individuals: Set<string>;
   private readonly classes: Set<ConceptIri>;
   private readonly properties = new Map<ConceptIri, ObjectProperty | DataProperty>();
   private readonly rules = new Set<string>();
@@ -74,6 +75,7 @@ export class Ontology {
     const { classes, subclassEdges, disjointPairs, aggregates } = state;
     const { classDecisions = [], subclassRemovals = [], relationshipDecisions = [] } = state;
     this.classes = new Set(classes);
+    this.individuals = new Set(state.individuals);
     this.subclasses = new Set(subclassEdges.map(({ child, parent }) => JSON.stringify([child, parent])));
     this.disjoint = new Set(disjointPairs.map(([iri, otherIri]) => disjointKey({ iri, otherIri })));
     for (const property of state.objectProperties ?? []) this.registerProperty(property);
@@ -118,7 +120,7 @@ export class Ontology {
   }
 
   private registerRule(rule: Rule) {
-    checkRule({ rule, classes: this.classes, properties: this.properties });
+    checkRule({ rule, classes: this.classes, properties: this.properties, individuals: this.individuals });
     const key = ruleKey(rule);
     if (this.rules.has(key)) throw new LatticeError({ code: "RULE_ALREADY_ASSERTED" });
     this.rules.add(key);
@@ -141,6 +143,11 @@ export class Ontology {
   apply({ change, reason }: { readonly change: OntologyChange; readonly reason: string }) {
     if (!reason.trim()) throw new LatticeError({ code: "INVALID_USE_CASE_INPUT" });
     switch (change.kind) {
+      case "addPropertyChain":
+      case "addKey":
+      case "addClassExpression":
+      case "addPropertyCharacteristic":
+      case "addPropertyRelation":
       case "addRestriction":
       case "addInverseOf":
       case "defineClassExpression":
