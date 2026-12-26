@@ -15,9 +15,12 @@ const inferencesSchema = z.strictObject({
   disjointPairs: z.array(pair),
   individualTypes: z.array(z.strictObject({ individual: iri, classIri: iri })),
   objectAssertions: z.array(z.strictObject({ subject: iri, propertyIri: iri, object: iri })),
+  sameIndividuals: z.array(pair).optional(),
+  dataAssertions: z.array(z.strictObject({ subject: iri, propertyIri: iri, value: z.string(), datatypeIri: iri })).optional(),
   truncated: z.boolean(),
 }).refine(value => value.subclassEdges.length + value.equivalentPairs.length + value.disjointPairs.length +
-  value.individualTypes.length + value.objectAssertions.length <= 512);
+  value.individualTypes.length + value.objectAssertions.length + (value.sameIndividuals?.length ?? 0) +
+  (value.dataAssertions?.length ?? 0) <= 512);
 export type Inferences = z.infer<typeof inferencesSchema>;
 
 export const validationReportSchema = z.union([

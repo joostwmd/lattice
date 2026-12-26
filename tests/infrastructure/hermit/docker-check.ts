@@ -79,6 +79,47 @@ try {
   assert.deepEqual(inferred.objectAssertions, [
     { subject: ns + "order1", propertyIri: ns + "placedBy", object: ns + "alice" },
   ]);
+  const sameAndData = validate({ document: catalog + `
+:displayName a owl:DatatypeProperty ; rdfs:domain :Product ; rdfs:range xsd:string .
+:name rdfs:subPropertyOf :displayName .
+:alias a owl:NamedIndividual ; owl:sameAs :book42 .
+:other a owl:NamedIndividual ; owl:sameAs :alias .
+` }).inferences;
+  assert.deepEqual(sameAndData.sameIndividuals, [[ns + "book42", ns + "other"]]);
+  assert.ok(sameAndData.dataAssertions?.some((item: {subject: string; propertyIri: string; value: string}) =>
+    item.subject === ns + "book42" && item.propertyIri === ns + "displayName" && item.value === "Book"));
+  const negative = purchases + `
+[ a owl:NegativePropertyAssertion ; owl:sourceIndividual :alice ; owl:assertionProperty :places ]
+    owl:targetIndividual :order1 .
+`;
+  assert.equal(validate({ document: negative }).consistency, "passed");
+  assert.equal(validate({ document: negative + ":alice :places :order1 .", exit: 1 }).consistency, "failed");
+  assert.equal(validate({ document: catalog + `
+[ a owl:NegativePropertyAssertion ; owl:sourceIndividual :book42 ; owl:assertionProperty :stock ]
+    owl:targetValue 5 .`, exit: 1 }).consistency, "failed");
+  const advanced = validate({ document: catalog + `
+:related a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product .
+:indirect a owl:ObjectProperty ; rdfs:domain :Product ; rdfs:range :Product ;
+    owl:propertyChainAxiom ( :related :related ) .
+:Product owl:hasKey ( :name ) .
+:book42 :related :book43 .
+:book43 a owl:NamedIndividual, :Product ; :related :book44 .
+:book44 a owl:NamedIndividual, :Product .
+:alias a owl:NamedIndividual, :Product ; :name "Book" .
+:Special a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:oneOf ( :book42 :book43 ) ] .
+:SelfRelated a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :related ; owl:hasSelf true ] .
+:book44 :related :book44 .
+:Download a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf (
+    :Product [ a owl:Class ; owl:complementOf :PhysicalProduct ] ) ] .
+:book42 a :Ebook .
+` }).inferences;
+  assert.ok(advanced.objectAssertions.some((a: {subject: string; propertyIri: string; object: string}) =>
+    a.subject === ns + "book42" && a.propertyIri === ns + "indirect" && a.object === ns + "book44"));
+  assert.deepEqual(advanced.sameIndividuals, [[ns + "alias", ns + "book42"]]);
+  for (const [individual, type] of [["book42", "Special"], ["book42", "Download"], ["book44", "SelfRelated"]]) {
+    assert.ok(advanced.individualTypes.some((a: {individual: string; classIri: string}) =>
+      a.individual === ns + individual && a.classIri === ns + type));
+  }
   const dataLimit = catalog + `
 :Product rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :price ;
   owl:maxCardinality "1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ] .

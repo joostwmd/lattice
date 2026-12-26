@@ -24,6 +24,8 @@ final class Inferences {
     private final List<List<String>> equivalents = new ArrayList<>();
     private final List<List<String>> disjoint = new ArrayList<>();
     private final List<Map<String, String>> types = new ArrayList<>();
+    private final List<List<String>> same = new ArrayList<>();
+    private final List<Map<String, String>> data = new ArrayList<>();
     private final List<Map<String, String>> facts = new ArrayList<>();
 
     record Input(ObjectMapper json, OWLOntology ontology, OWLReasoner reasoner, Set<OWLClass> impossible) {}
@@ -38,8 +40,16 @@ final class Inferences {
 
     Map<String, ?> collect() throws IOException {
         boolean complete = classes() && individuals();
-        return Map.of("subclassEdges", subclasses, "equivalentPairs", equivalents, "disjointPairs", disjoint,
-                      "individualTypes", types, "objectAssertions", facts, "truncated", !complete);
+        var result = new java.util.TreeMap<String, Object>();
+        result.put("subclassEdges", subclasses);
+        result.put("equivalentPairs", equivalents);
+        result.put("disjointPairs", disjoint);
+        result.put("individualTypes", types);
+        result.put("objectAssertions", facts);
+        if (!same.isEmpty()) result.put("sameIndividuals", same);
+        if (!data.isEmpty()) result.put("dataAssertions", data);
+        result.put("truncated", !complete);
+        return result;
     }
 
     private boolean visible(OWLClass c) {
@@ -80,6 +90,7 @@ final class Inferences {
 
     private boolean individuals() throws IOException {
         var properties = ontology.objectPropertiesInSignature().filter(p -> !p.isBuiltIn()).sorted().toList();
+        var attributes = ontology.dataPropertiesInSignature().filter(p -> !p.isBuiltIn()).sorted().toList();
         for (var individual : ontology.individualsInSignature().sorted().toList()) {
             if (--queriesLeft < 0) return false;
             var subject = individual.getIRI().toString();
@@ -88,6 +99,25 @@ final class Inferences {
                 var item = Map.of("individual", subject, "classIri", type.getIRI().toString());
                 if (!fits(item)) return false;
                 types.add(item);
+            }
+            if (--queriesLeft < 0) return false;
+            for (var other : reasoner.getSameIndividuals(individual).entities().sorted().toList()) {
+                if (individual.compareTo(other) >= 0 || ontology.sameIndividualAxioms(individual)
+                    .anyMatch(a -> a.individuals().anyMatch(other::equals))) continue;
+                var pair = List.of(subject, other.getIRI().toString());
+                if (!fits(pair)) return false;
+                same.add(pair);
+            }
+            for (var property : attributes) {
+                if (--queriesLeft < 0) return false;
+                for (var value : reasoner.getDataPropertyValues(individual, property).stream().sorted().toList()) {
+                    if (value.hasLang() || ontology.containsAxiomIgnoreAnnotations(
+                        factory.getOWLDataPropertyAssertionAxiom(property, individual, value))) continue;
+                    var fact = Map.of("subject", subject, "propertyIri", property.getIRI().toString(),
+                        "value", value.getLiteral(), "datatypeIri", value.getDatatype().getIRI().toString());
+                    if (!fits(fact)) return false;
+                    data.add(fact);
+                }
             }
             for (var property : properties) {
                 if (--queriesLeft < 0) return false;
