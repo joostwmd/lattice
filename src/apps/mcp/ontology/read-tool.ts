@@ -11,7 +11,7 @@ export function registerReadTool({ server, project, dependencies, savedReport }:
   readonly dependencies: ReadOntologyArgs["dependencies"];
 }) {
   server.registerTool("read_ontology", {
-    description: "Read this project's revision, classes, subclass and disjointness assertions, object properties, data properties with XSD datatypes, OWL restrictions, inverse properties, class definitions, cached validation and inferences when available, change reasons, bounded contexts, aggregates and invariants.",
+    description: "Read this project's revision, classes, subclass and disjointness assertions, object properties, data properties with XSD datatypes, OWL restrictions, inverse properties, class definitions, property characteristics, individuals, asserted facts, cached validation and inferences when available, change reasons, bounded contexts, aggregates and invariants.",
     inputSchema: readOntologyQuerySchema,
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, query => toolResult({
