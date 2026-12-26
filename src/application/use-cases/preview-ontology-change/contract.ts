@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { OntologyChange } from "../../../domain/ontology/ontology.js";
+import type { ChangeProposal } from "../../ontology/change-proposal.js";
 import { proposalSchema } from "../../ontology/change-proposal.js";
 import type { AssertionDiff } from "../../ontology/prepare-change.js";
 import type { Revision } from "../../ports/ontology-repository.js";
@@ -11,7 +11,7 @@ export type PreviewOntologyChangeQuery = Readonly<z.input<typeof previewOntology
 export interface ChangePreview {
   readonly baseRevision: Revision;
   readonly candidateRevision: Revision;
-  readonly change: OntologyChange;
+  readonly change: ChangeProposal["change"];
   readonly reason: string;
   readonly diff: AssertionDiff;
   readonly canApply: boolean;

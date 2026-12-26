@@ -30,16 +30,8 @@ export const proposalSchema = z.strictObject({
   expectedRevision: revisionSchema,
   reason: reasonSchema,
   change: z.discriminatedUnion("kind", [
-    ...ruleSchema.options,
-    z.strictObject({ kind: z.literal("addClass"), iri }),
-    z.strictObject({ kind: z.literal("defineObjectProperty"), iri, domainIri: iri, rangeIri: iri }),
-    z.strictObject({ kind: z.literal("defineDataProperty"), iri, domainIri: iri, datatypeIri: z.enum(supportedDatatypes) }),
-    z.strictObject({ kind: z.literal("addSubclass"), iri, parentIri: iri }),
-    z.strictObject({ kind: z.literal("addSubclassOf"), iri, parentIri: iri }),
-    z.strictObject({ kind: z.literal("removeSubclassOf"), iri, parentIri: iri }),
-    z.strictObject({ kind: z.literal("addDisjointWith"), iri, otherIri: iri }),
-    z.strictObject({ kind: z.literal("removeDisjointWith"), iri, otherIri: iri }),
-    z.strictObject({ kind: z.literal("defineAggregate"), rootIri: iri, ...aggregateFields }),
+    ...step.options,
+    z.strictObject({ kind: z.literal("batch"), changes: z.array(step).min(1).max(32) }),
   ]),
 });
 

@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { LatticeError } from "../../../domain/errors.js";
-import type { OntologyChange } from "../../../domain/ontology/ontology.js";
+import type { ChangeProposal } from "../../ontology/change-proposal.js";
 import type { Revision, SaveError } from "../../ports/ontology-repository.js";
 import type { ValidationReport } from "../../ports/ontology-validator.js";
 import { proposalSchema, revisionSchema } from "../../ontology/change-proposal.js";
@@ -13,7 +13,7 @@ export const applyOntologyChangeCommandSchema = proposalSchema.extend({
 export type ApplyOntologyChangeCommand = Readonly<z.input<typeof applyOntologyChangeCommandSchema>>;
 export interface AppliedChange {
   readonly revision: Revision;
-  readonly change: OntologyChange;
+  readonly change: ChangeProposal["change"];
   readonly reason: string;
   readonly report: ValidationReport;
 }
