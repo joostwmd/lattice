@@ -1,20 +1,11 @@
+import type { Aggregate, AggregateDefinition } from "../design/aggregate.js";
+import { DomainDesign } from "../design/domain-design.js";
 import type { Fact } from "./fact.js";
 import { checkRule, ruleKey, type Rule, type RuleDecision } from "./rule.js";
 import { LatticeError } from "../errors.js";
 import type { AssertedRelationships } from "./asserted-relationships.js";
 import type { ConceptIri } from "./concept-iri.js";
 import { supportedDatatypes, type DataProperty, type ObjectProperty, type PropertyDecision } from "./property.js";
-
-export interface AggregateDefinition {
-  readonly context: string;
-  readonly name: string;
-  readonly rootIri: ConceptIri;
-  readonly invariants: readonly string[];
-}
-
-export interface Aggregate extends AggregateDefinition {
-  readonly reason: string;
-}
 
 export interface ClassDecision {
   readonly iri: ConceptIri;
@@ -68,8 +59,7 @@ export class Ontology {
   private readonly rules = new Set<string>();
   private readonly subclasses: Set<string>;
   private readonly disjoint: Set<string>;
-  private readonly names = new Set<string>();
-  private readonly roots = new Set<string>();
+  private readonly design: DomainDesign;
 
   private constructor(state: OntologyState) {
     const { classes, subclassEdges, disjointPairs, aggregates } = state;
@@ -84,24 +74,11 @@ export class Ontology {
     for (const decision of [...classDecisions, ...subclassRemovals, ...relationshipDecisions]) {
       if (!this.classes.has(decision.iri)) throw new LatticeError({ code: "INVALID_DESIGN" });
     }
-    for (const aggregate of aggregates ?? []) this.registerAggregate(aggregate);
+    this.design = new DomainDesign({ classes: this.classes, aggregates: aggregates ?? [] });
   }
 
   static reconstitute(state: OntologyState) {
     return new Ontology(state);
-  }
-
-  private registerAggregate({ context, name, rootIri, invariants }: AggregateDefinition) {
-    if (!this.classes.has(rootIri)) throw new LatticeError({ code: "UNKNOWN_CLASS" });
-    if (!context.trim() || !name.trim() || !invariants.length || invariants.some(rule => !rule.trim())
-      || new Set(invariants).size !== invariants.length) {
-      throw new LatticeError({ code: "INVALID_DESIGN" });
-    }
-    const identity = JSON.stringify([context, name]);
-    const root = JSON.stringify([context, rootIri]);
-    if (this.names.has(identity) || this.roots.has(root)) throw new LatticeError({ code: "DUPLICATE_AGGREGATE" });
-    this.names.add(identity);
-    this.roots.add(root);
   }
 
   private requireUnusedIri({ iri }: { readonly iri: ConceptIri }) {
@@ -153,7 +130,7 @@ export class Ontology {
       case "defineClassExpression":
         return this.registerRule(change);
       case "defineAggregate":
-        return this.registerAggregate(change);
+        return this.design.registerAggregate(change);
       case "defineObjectProperty":
       case "defineDataProperty":
         return this.registerProperty(change);
