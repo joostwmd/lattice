@@ -83,6 +83,19 @@ function spliceTokens({ document, tokens, discarded }: {
 }) {
   const lines = [0];
   for (const match of document.matchAll(/\r\n?|\n/g)) lines.push(match.index + match[0].length);
+  function tokenEnd({ line, start, end, type }: SourceToken) {
+    const offset = lines[line - 1]!;
+    const first = offset + start;
+    // N3 reports the start line but the final line's end column for long literals.
+    // Work on the source since a decoded escape can itself contain a newline.
+    const delimiter = document.slice(first, first + 3);
+    if (type !== "literal" || (delimiter !== '"""' && delimiter !== "'''")) return offset + end;
+    for (let i = first + 3; i < document.length; i++) {
+      if (document[i] === "\\") i++;
+      else if (document.startsWith(delimiter, i)) return i + 3;
+    }
+    throw new Error("Unterminated long literal");
+  }
   let cursor = 0;
   const parts: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
@@ -94,13 +107,13 @@ function spliceTokens({ document, tokens, discarded }: {
       if (document.slice(start - 2, start) !== "^^") throw new Error("Unsupported datatype syntax");
       start -= 2;
     }
-    let end = line + token.end;
+    let end = tokenEnd(token);
     // Merge adjacent cuts across whitespace, never across a comment.
     while (tokens[i]!.type !== "." && tokens[i + 1] && discarded.has(tokens[i + 1]!)) {
       const next = tokens[i + 1]!;
       const offset = lines[next.line - 1]!;
       if (/[^ \t\r\n]/.test(document.slice(end, offset + next.start))) break;
-      end = offset + next.end;
+      end = tokenEnd(next);
       i++;
     }
     if (token.type === "," || token.type === ";") {
