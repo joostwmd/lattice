@@ -1,5 +1,6 @@
-import type { Aggregate, AggregateDefinition } from "../design/aggregate.js";
-import { DomainDesign } from "../design/domain-design.js";
+import type { Aggregate } from "../design/aggregate.js";
+import type { BoundedContext } from "../design/bounded-context.js";
+import { DomainDesign, type DesignChange } from "../design/domain-design.js";
 import type { Fact } from "./fact.js";
 import { checkRule, ruleKey, type Rule, type RuleDecision } from "./rule.js";
 import { LatticeError } from "../errors.js";
@@ -33,6 +34,7 @@ export interface OntologyState extends AssertedRelationships {
   readonly equivalentPairs?: readonly (readonly [string, string])[] | undefined;
   readonly propertyDecisions?: readonly PropertyDecision[] | undefined;
   readonly aggregates?: readonly Aggregate[] | undefined;
+  readonly contexts?: readonly BoundedContext[] | undefined;
   readonly classDecisions?: readonly ClassDecision[] | undefined;
   readonly subclassRemovals?: readonly SubclassRemoval[] | undefined;
   readonly relationshipDecisions?: readonly RelationshipDecision[] | undefined;
@@ -46,7 +48,7 @@ export type OntologyChange =
   | RelationshipChange
   | ({ readonly kind: "defineObjectProperty" } & ObjectProperty)
   | ({ readonly kind: "defineDataProperty" } & DataProperty)
-  | ({ readonly kind: "defineAggregate" } & AggregateDefinition);
+  | DesignChange;
 
 function disjointKey({ iri, otherIri }: { readonly iri: ConceptIri; readonly otherIri: ConceptIri }) {
   return JSON.stringify([iri, otherIri].sort());
@@ -74,7 +76,7 @@ export class Ontology {
     for (const decision of [...classDecisions, ...subclassRemovals, ...relationshipDecisions]) {
       if (!this.classes.has(decision.iri)) throw new LatticeError({ code: "INVALID_DESIGN" });
     }
-    this.design = new DomainDesign({ classes: this.classes, aggregates: aggregates ?? [] });
+    this.design = new DomainDesign({ classes: this.classes, contexts: state.contexts ?? [], aggregates: aggregates ?? [] });
   }
 
   static reconstitute(state: OntologyState) {
@@ -129,8 +131,11 @@ export class Ontology {
       case "addInverseOf":
       case "defineClassExpression":
         return this.registerRule(change);
+      case "defineContext":
+      case "updateContext":
       case "defineAggregate":
-        return this.design.registerAggregate(change);
+      case "updateAggregate":
+        return this.design.apply(change);
       case "defineObjectProperty":
       case "defineDataProperty":
         return this.registerProperty(change);

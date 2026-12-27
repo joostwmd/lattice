@@ -1,4 +1,5 @@
 import { LatticeError } from "../../domain/errors.js";
+import { aggregateProperty, previousDesignRecord } from "../design/design-mapper.js";
 import { Ontology, type OntologyState } from "../../domain/ontology/ontology.js";
 import { checkFact, factKey } from "../../domain/ontology/fact.js";
 import { ruleKey } from "../../domain/ontology/rule.js";
@@ -59,6 +60,8 @@ function checkEntity({ iri, projection }: { readonly iri: string; readonly proje
 function removeEntity({ iri, statements, projection }: {
   readonly iri: string; readonly statements: readonly RdfStatement[]; readonly projection: OntologyState;
 }) {
+  if (projection.aggregates?.some(a => a.members?.some(m => m.iri === iri)
+    || a.references?.some(r => r.targetRootIri === iri))) throw new LatticeError({ code: "ENTITY_REFERENCED" });
   const property = projection.objectProperties?.some(p => p.iri === iri) || projection.dataProperties?.some(p => p.iri === iri);
   const removed: Removal[] = [];
   const types = new Set([owl + "Class", rdfs + "Class", owl + "NamedIndividual", owl + "ObjectProperty", owl + "DatatypeProperty"]);
@@ -82,7 +85,7 @@ function removeEntity({ iri, statements, projection }: {
 function renamedDecision({ statement, rename }: { readonly statement: RdfStatement; readonly rename: Rename }) {
   const { subject, predicate, object } = statement;
   if (subject.kind !== "iri" || object.kind !== "literal" ||
-    !["urn:lattice:ruleDecision", "urn:lattice:relationshipDecision", "urn:lattice:removedSubclassOf"].includes(predicate)) return;
+    ![aggregateProperty, "urn:lattice:ruleDecision", "urn:lattice:relationshipDecision", "urn:lattice:removedSubclassOf"].includes(predicate)) return;
   let changed = false;
   const data = JSON.parse(object.value, function (key, value) {
     if (key.endsWith("Iris") && Array.isArray(value)) {
@@ -121,6 +124,13 @@ export function planEdit({ change, reason, statements }: {
   const added: Assertion[] = [];
   let rename: Rename | undefined;
   switch (change.kind) {
+    case "updateContext":
+    case "updateAggregate":
+      ontology.apply({ change, reason });
+      return {
+        added: changeAssertions({ statements, change, reason }),
+        removed: [removal(previousDesignRecord({ statements, change }))],
+      };
     case "addIndividual":
       checkNewIri({ iri: change.iri, statements });
       added.push(named({ subject: change.iri, predicate: rdfType, value: owl + "NamedIndividual" }));

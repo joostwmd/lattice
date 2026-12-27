@@ -204,3 +204,76 @@ test("a named equivalence can be removed in reverse and a property rename update
   ]))).ok).toBe(true);
   expect((await f.read()).projection.equivalentPairs).toBeUndefined();
 });
+
+test("design updates preserve other contexts, rewrite typed links on rename and keep reasons verbatim", async () => {
+  const f = fixture();
+  const product = ns + "Product", digital = ns + "DigitalProduct";
+  const catalog = { kind: "defineAggregate", name: "Listing", context: "Catalog", rootIri: product, invariants: [] };
+  const publication = { ...catalog, context: "Publishing", name: "Publication", rootIri: digital };
+  const context = { kind: "defineContext", name: "Catalog", purpose: "List products." };
+  const owner = { ...publication, kind: "updateAggregate", members: [{ iri: ebook, role: "entity" }],
+    references: [{ targetContext: catalog.context, targetRootIri: product }], invariants: [ebook] };
+  const change = batch([context, catalog, publication, owner,
+    { ...context, kind: "updateContext", purpose: "Curate products." },
+    { kind: "renameEntity", iri: ebook, newIri: ns + "Book" },
+    { kind: "renameEntity", iri: product, newIri: ns + "Item" }]);
+  const preview = await f.preview(change);
+  expect(preview.ok).toBe(true);
+  expect(await f.preview(change)).toEqual(preview);
+  expect(f.snapshot().document).toBe(seed);
+  const saved = await f.apply(change, preview.value.candidateRevision);
+  expect(saved.value.revision).toBe(preview.value.candidateRevision);
+  expect(f.writes).toEqual([f.checks[0]]);
+  expect(f.writes[0]).toContain("# Preserve :Ebook and <https://example.com/store#Ebook>");
+  const { projection, coverageWarnings } = await f.read();
+  expect(coverageWarnings).toHaveLength(1); // The seed's unsupported rdfs:label only.
+  expect(projection.contexts).toEqual([{ name: "Catalog", purpose: "Curate products.", reason: "Store example" }]);
+  expect(projection.aggregates).toHaveLength(2);
+  expect(projection.aggregates.find(a => a.context === "Publishing")).toEqual({
+    context: "Publishing", name: "Publication", rootIri: digital, invariants: [ebook], reason: "Store example",
+    members: [{ iri: ns + "Book", role: "entity" }], references: [{ targetContext: "Catalog", targetRootIri: ns + "Item" }],
+  });
+  const rejected = await f.apply({ kind: "removeEntity", iri: ns + "Book" });
+  expect(rejected.error.code).toBe("ENTITY_REFERENCED");
+  expect(f.writes).toHaveLength(1);
+});
+
+test("legacy aggregate annotations remain readable and update without losing other roles on the same root", async () => {
+  const existing = name => ':Product <urn:lattice:aggregate> """' + JSON.stringify({
+    context: name, name, invariants: ["Legacy rule"], reason: "Original"
+  }) + '""" .';
+  const original = seed + existing("First") + "\n" + existing("Second");
+  const f = fixture(original);
+  expect((await f.read()).projection.aggregates).toHaveLength(2);
+  expect(f.snapshot().document).toBe(original);
+  const update = { kind: "updateAggregate", name: "Renamed", rootIri: ns + "Product", context: "First",
+    members: [], references: [], invariants: [] };
+  const saved = await f.apply(update);
+  expect(saved.ok).toBe(true);
+  expect(f.writes[0]).toContain(existing("Second"));
+  expect((await f.read()).projection.aggregates.map(a => a.name).sort()).toEqual(["Renamed", "Second"]);
+});
+
+test("design errors reject a batch before reasoning or saving", async () => {
+  const f = fixture();
+  const draft = { kind: "defineAggregate", context: "Catalog", name: "Listing", rootIri: ns + "Product", invariants: [] };
+  const member = { iri: ebook, role: "entity" };
+  const context = { kind: "defineContext", name: "Catalog", purpose: "Publishes products" };
+  for (const [change, code] of [
+    [context, "DUPLICATE_CONTEXT"],
+    [{ ...context, name: "Other", kind: "updateContext" }, "UNKNOWN_CONTEXT"],
+    [{ ...draft, kind: "updateAggregate", members: [], references: [] }, "UNKNOWN_AGGREGATE"],
+    [{ ...draft, references: [{ targetContext: "Other", targetRootIri: ebook }] }, "INVALID_AGGREGATE_REFERENCE"],
+    [{ ...draft, members: [member, member] }, "INVALID_DESIGN"],
+    [{ ...draft, members: [{ ...member, iri: draft.rootIri }] }, "INVALID_DESIGN"],
+    [{ ...draft, members: [{ ...member, iri: ns + "Missing" }] }, "UNKNOWN_CLASS"],
+    [{ ...draft, members: [{ ...member, role: "table" }] }, "INVALID_USE_CASE_INPUT"],
+    [batch([draft]), "INVALID_USE_CASE_INPUT"],
+  ]) {
+    const result = await f.apply(batch([context, change]));
+    expect(result.error.code).toBe(code);
+  }
+  expect(f.writes).toEqual([]);
+  expect(f.checks).toEqual([]);
+  expect(f.snapshot().document).toBe(seed);
+});

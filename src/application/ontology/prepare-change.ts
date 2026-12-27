@@ -1,4 +1,6 @@
 import { LatticeError, type LatticeErrorCode } from "../../domain/errors.js";
+import { Ontology } from "../../domain/ontology/ontology.js";
+import { projectOntology } from "./project-ontology.js";
 import { planEdit } from "./plan-edit.js";
 import type { Result } from "../execution/result.js";
 import type { LoadError, OntologyRepository, OntologySnapshot } from "../ports/ontology-repository.js";
@@ -15,6 +17,7 @@ export interface PreparationDependencies {
 }
 
 const editErrors = [
+  "DUPLICATE_CONTEXT", "UNKNOWN_CONTEXT", "UNKNOWN_AGGREGATE", "OWNERSHIP_CONFLICT", "INVALID_AGGREGATE_REFERENCE",
   "UNKNOWN_INDIVIDUAL", "NOT_ASSERTED", "ENTITY_REFERENCED", "UNKNOWN_ENTITY", "FACT_ALREADY_ASSERTED",
   "INVALID_PROPERTY_RULE", "UNKNOWN_PROPERTY", "INVALID_INVERSE", "INVALID_EXPRESSION", "INVALID_RESTRICTION", "RULE_ALREADY_ASSERTED",
   "IRI_IN_USE", "UNKNOWN_CLASS", "UNSUPPORTED_DATATYPE", "DUPLICATE_AGGREGATE", "INVALID_DESIGN", "UNSUPPORTED_EDIT", "SAME_CLASS",
@@ -70,6 +73,10 @@ export async function prepareChange({ proposal, dependencies }: {
       removed.push(...edit.removed);
       if (edit.rename) renamed.push(edit.rename);
     }
+    // Reasoning ignores annotations. Check the actual final bytes for dangling design links too.
+    const final = parser.parse({ document: candidate.document });
+    if (!final.ok) return final;
+    Ontology.reconstitute(projectOntology({ statements: final.value }).projection);
   } catch (error) {
     if (!(error instanceof LatticeError)) throw error;
     const code = editErrors.find(candidate => candidate === error.code);

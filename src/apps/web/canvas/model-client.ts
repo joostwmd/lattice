@@ -3,7 +3,8 @@ import { ruleSchema } from "../../../application/ontology/rule-schema.js";
 import { canvasValidationSchema, type CanvasValidation } from "../../api/canvas/validation-contract.js";
 import { z } from "zod";
 import { supportedDatatypes } from "../../../domain/ontology/property.js";
-import { aggregateSchema, ruleDecisionSchema, decisionSchema, relationshipDecisionSchema, removalSchema } from "../../../application/ontology/annotations.js";
+import { aggregateSchema, contextSchema } from "../../../application/design/design-schema.js";
+import { ruleDecisionSchema, decisionSchema, relationshipDecisionSchema, removalSchema } from "../../../application/ontology/annotations.js";
 import type { ReadOntologyView } from "../../../application/use-cases/read-ontology/contract.js";
 
 export interface Model extends ReadOntologyView {
@@ -29,6 +30,7 @@ const modelSchema = z.object({
     equivalentPairs: z.array(z.tuple([z.string(), z.string()])).optional(),
     propertyDecisions: z.array(decisionSchema).optional(),
     aggregates: z.array(aggregateSchema).optional(),
+    contexts: z.array(contextSchema).optional(),
     classDecisions: z.array(decisionSchema).optional(),
     subclassRemovals: z.array(removalSchema).optional(),
     relationshipDecisions: z.array(relationshipDecisionSchema).optional(),

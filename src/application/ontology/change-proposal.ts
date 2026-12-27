@@ -1,7 +1,7 @@
 import { factSchema } from "./fact-mapper.js";
 import { z } from "zod";
 import { supportedDatatypes } from "../../domain/ontology/property.js";
-import { aggregateFields, reasonSchema } from "./annotations.js";
+import { designSteps, reasonSchema } from "../design/design-schema.js";
 import { iri, ruleSchema } from "./rule-schema.js";
 
 export const revisionSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -22,7 +22,7 @@ const step = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("removeSubclassOf"), iri, parentIri: iri }),
   z.strictObject({ kind: z.literal("addDisjointWith"), iri, otherIri: iri }),
   z.strictObject({ kind: z.literal("removeDisjointWith"), iri, otherIri: iri }),
-  z.strictObject({ kind: z.literal("defineAggregate"), rootIri: iri, ...aggregateFields }),
+  ...designSteps,
 ]);
 
 export type ChangeStep = Readonly<z.output<typeof step>>;
