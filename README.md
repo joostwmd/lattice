@@ -23,6 +23,23 @@ Compose publishes two loopback ports. Port `4310` serves the canvas and `GET /ap
 
 Stop the checkout’s instance with `docker compose -f docker/compose.dev.yaml down`. The model stays on the host.
 
+### Explore the design example
+
+The [design store](examples/online-store-design/.lattice/ontology.ttl) adds three bounded contexts and four aggregates. To try it on a disposable copy, run from the repository root.
+
+```sh
+docker build -f docker/Dockerfile -t lattice:design .
+demo="$(mktemp -d)"
+cp -R examples/online-store-design/.lattice "$demo/"
+docker run --rm --name lattice-design -p 127.0.0.1:14310:4310 -p 127.0.0.1:14311:4311 \
+  -e LATTICE_PROJECT_NAME=online-store-design \
+  --mount "type=bind,source=$demo/.lattice,target=/model" lattice:design
+```
+
+Open [the design canvas](http://127.0.0.1:14310). Select **Ordering → Order → OrderLine** to see who owns the line, which rules apply to the order and which ontology properties describe the line. **Full ontology** keeps the selected type. Use the back arrow to restore the previous selection and zoom, or a breadcrumb to move up. Searching for **Money** shows both uses of the same value object. **Ebook** has no design assignment and opens in the ontology.
+
+Arrows follow explicit aggregate references. At project level several references between the same contexts collapse into one arrow. A narrow screen shows the same links below each card. Projects without design decisions open on the ontology graph.
+
 ### Validate the mounted ontology
 
 Run a check inside the running instance. The image includes Java 17, OWLAPI 5.1.20, and HermiT 1.4.5.519.
@@ -118,7 +135,9 @@ The same `change` object works with `preview_ontology_change` and `apply_ontolog
 | `renameEntity` | `iri`, `newIri` | Change the identifier of a class, property or individual and its RDF references. |
 | `removeEntity` | `iri` | Remove an unused declaration and its domain, range and supported decision annotations. |
 | `batch` | `changes` | Preview or apply 1–32 ordered changes together. |
-| `defineAggregate` | `rootIri`, `context`, `name`, `invariants` | Record an aggregate rooted at an existing class. |
+| `defineContext`, `updateContext` | `name`, `purpose` | Record or revise a responsibility, even before assigning any types. |
+| `defineAggregate` | `rootIri`, `context`, `name`, `invariants`, optional `members` and `references` | Set a boundary around an existing class. |
+| `updateAggregate` | Same fields, all three lists required | Replace the definition identified by context and root IRI. |
 
 For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
 
@@ -302,23 +321,32 @@ Object properties accept `FunctionalProperty`, `InverseFunctionalProperty`, `Tra
 
 The typed editor covers the operations listed here. OWLAPI checks the OWL 2 DL profile of the complete candidate, including restrictions on combining cardinality with transitive properties.
 
-### Aggregate decisions
+### Contexts and aggregate ownership
 
-To record a design decision, supply a fresh revision and reason with a `change` like the following.
+Start with what the team knows. A context can begin with just a name and a purpose. This example uses the classes in the original online store. Pass this `change` to preview with a fresh revision and reason.
 
 ```json
 {
-  "kind": "defineAggregate",
-  "context": "Catalog",
-  "name": "Publication",
-  "rootIri": "https://example.com/store#Audiobook",
-  "invariants": ["Publishing an audiobook requires a narrator."]
+  "kind": "batch",
+  "changes": [
+    { "kind": "defineContext", "name": "Catalog", "purpose": "Describe products for sale." },
+    {
+      "kind": "defineAggregate", "context": "Catalog", "name": "Product",
+      "rootIri": "https://example.com/store#Product",
+      "invariants": []
+    }
+  ]
 }
 ```
 
-A bounded context can have several aggregates. Each has a unique name and root within that context. The inspector groups them by context and links each root to its class. The same class may play a role in several contexts. Invariants are business rules for developers to implement. HermiT checks the OWL axioms only.
+Each aggregate has a unique name and root within its context. Lattice checks these rules when reading a file and before reasoning about an edit.
 
-Lattice appends new statements as absolute Turtle. The declared annotation properties `urn:lattice:changeReason` and `urn:lattice:aggregate` store the class creation reason and aggregate definition respectively. Aggregate data is a JSON string on the root class so a design decision and its rationale fit into one atomic file change. The read projection exposes these as `classDecisions` and `aggregates` when present.
+- Each member has an existing class `iri` and a `role` of `entity` or `valueObject`. Within a context, a root or entity has one owner. A value object can occur in multiple aggregates. A class may have another role in another context.
+- References identify a different aggregate by `targetContext` and `targetRootIri`. Define targets first in a batch. File order is irrelevant when reading. An OWL subclass or property never grants ownership.
+- Use `invariants: []` until rules are known. Recorded rules guide implementation. HermiT checks OWL axioms and cannot verify free-text rules or ownership.
+- Use `updateContext` to change the purpose. For `updateAggregate`, send all of `members`, `references` and `invariants`. An empty list clears that part. Review the diff and pass the preview's candidate revision when applying.
+
+Design decisions and reasons live in the same `ontology.ttl` as versioned JSON strings on declared OWL annotation properties. `urn:lattice:context` on `urn:lattice:design` holds a version 1 context. `urn:lattice:aggregate` on a root class holds a version 2 aggregate. Older unversioned aggregate records still open under their context name. Use `defineContext` to add a purpose to such a context. The read projection exposes `contexts` and `aggregates` when present. Class creation reasons remain in `urn:lattice:changeReason` and project as `classDecisions`.
 
 ### Editing existing class relationships
 
