@@ -22,7 +22,7 @@ export function ValidationPanel({ model, selection, choose }: PanelProps) {
     return <div className="check-status" role="status"><LoaderCircle className="refreshing" size={16} />Validating…</div>;
   }
   if (check.state === "completed" && check.report.classSatisfiability === "passed") {
-    return <div className="check-status passed"><CircleCheck size={16} />Validation passed</div>;
+    return <div className="check-status passed"><CircleCheck size={16} />{model.projection.contexts || model.projection.aggregates ? "OWL validation passed" : "Validation passed"}</div>;
   }
 
   let title: string;

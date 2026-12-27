@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { graphElements } from "../../../src/apps/web/canvas/graph-layout.ts";
 import { Inspector } from "../../../src/apps/web/canvas/inspector.tsx";
+import { CanvasNavigation } from "../../../src/apps/web/canvas/design/navigation.tsx";
+import { designMap } from "../../../src/apps/web/canvas/design/map.ts";
 
 // React belongs to the web workspace.
 const web = createRequire(new URL("../../../src/apps/web/package.json", import.meta.url));
@@ -19,12 +21,30 @@ const inferences = {
   individualTypes: [{ individual: "urn:store:book42", classIri: book }], truncated: false,
 };
 
-function inspector({ selection, data = projection, report, derived }) {
-  return renderToStaticMarkup(createElement(Inspector, {
-    model: { projection: data, latestValidation: report && { state: "completed", report } },
+function inspector({ selection, data = projection, report, derived, scope = { kind: "ontology" } }) {
+  const view = createElement(Inspector, {
+    model: { revision: "a".repeat(64), coverageWarnings: [], projection: data, latestValidation: report && { state: "completed", report } },
     selection, choose() {}, inferences: derived,
-  }));
+  });
+  const value = { scope, key: JSON.stringify(scope), map: designMap({ projection: data }) };
+  return renderToStaticMarkup(createElement(CanvasNavigation.Provider, { value }, view));
 }
+
+test("the inspector links a member to its boundary without implying that OWL checked the business rules", () => {
+  const aggregate = { context: "Catalog", name: "Publication", rootIri: digital, members: [{ iri: book, role: "entity" }],
+    reason: "Release a complete edition.", invariants: ["An edition needs a title."] };
+  const data = { ...projection, aggregates: [aggregate] };
+  const details = inspector({ selection: book, data });
+  expect(details).toContain("Entity");
+  expect(details).toContain("Publication");
+  expect(details).toContain("An edition needs a title.");
+  expect(inspector({ selection: physical, data })).toContain("Unassigned");
+  const overview = inspector({ selection: null, data, scope: { kind: "aggregate", context: "Catalog", rootIri: digital },
+    report: { classSatisfiability: "passed" } });
+  expect(overview).toContain("OWL validation passed");
+  expect(overview).toContain("Outside the OWL check");
+  expect(overview).toContain("Release a complete edition.");
+});
 
 test("links and accessible descriptions distinguish type membership, overlap and equivalence", () => {
   const { edges } = graphElements({

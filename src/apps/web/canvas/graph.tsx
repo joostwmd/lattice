@@ -73,7 +73,7 @@ const nodeTypes = { concept: ConceptNode, propertyLabel: PropertyLabelNode };
 const edgeTypes = { property: PropertyArrow, inferred: InferredLink };
 const fitOptions = { padding: 0.18, maxZoom: 1.15 };
 
-function GraphControls() {
+export function GraphControls() {
   const flow = useReactFlow();
   const { zoom } = useViewport();
   return (
@@ -87,7 +87,8 @@ function GraphControls() {
   );
 }
 
-export function OntologyGraph({ projection, impossibleIris, selection, select, asserted, inferences, showInferred }: {
+export function OntologyGraph({ projection, impossibleIris, selection, select, asserted, inferences, showInferred, viewport }: {
+  readonly viewport: import("@xyflow/react").Viewport | undefined;
   readonly showInferred: boolean;
   readonly asserted: boolean;
   readonly inferences: Inferences | undefined;
@@ -113,7 +114,7 @@ export function OntologyGraph({ projection, impossibleIris, selection, select, a
   return (
     <ReactFlow<ClassNode | PropertyLabel>
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-      fitView fitViewOptions={fitOptions} minZoom={0.05} maxZoom={3}
+      {...(viewport ? { defaultViewport: viewport } : { fitView: true })} fitViewOptions={fitOptions} minZoom={0.05} maxZoom={3}
       nodesDraggable={false} nodesConnectable={false} nodesFocusable={false}
       edgesReconnectable={false} edgesFocusable={false} elementsSelectable={false}
       deleteKeyCode={null} panOnDrag zoomOnScroll preventScrolling

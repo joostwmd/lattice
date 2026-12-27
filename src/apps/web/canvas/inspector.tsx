@@ -4,7 +4,9 @@ import { InferenceDetails, RuleDetails } from "./rule-details";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Box, Braces, ChevronRight, FileCode2, GitCommitHorizontal, ListTree, Search, Unlink2 } from "lucide-react";
 import type { DataProperty, ObjectProperty } from "../../../domain/ontology/property.js";
 import { ValidationPanel } from "./validation-panel";
-import { DomainDesign } from "./domain-design";
+import { Ownership } from "./design/ownership";
+import { DesignOverview } from "./design/overview";
+import { useNavigation } from "./design/navigation";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import type { Model } from "./model-client";
@@ -109,7 +111,7 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
   const warningCount = model.coverageWarnings.length;
   return (
     <>
-      <DomainDesign model={model} selection={null} choose={choose} />
+      <Ownership selection={null} choose={choose} />
       <section className="inspector-section source-section">
         <h3>Source</h3>
         <div className="source-file"><FileCode2 size={18} /><code>ontology.ttl</code></div>
@@ -136,6 +138,7 @@ function ModelOverview({ model, choose }: { readonly model: Model; readonly choo
 }
 
 function ClassDetails({ model, iri, choose, children }: { readonly children: React.ReactNode; readonly model: Model; readonly iri: string; readonly choose: Choose }) {
+  const { scope } = useNavigation();
   const { subclassEdges, disjointPairs, objectProperties = [] } = model.projection;
   const parents = subclassEdges.filter(edge => edge.child === iri).map(edge => edge.parent);
   const subclasses = subclassEdges.filter(edge => edge.parent === iri).map(edge => edge.child);
@@ -156,7 +159,7 @@ function ClassDetails({ model, iri, choose, children }: { readonly children: Rea
   return (
     <>
       <section className="inspector-section selected-section">
-        <Button size="sm" variant="ghost" className="return-button" onClick={() => choose({ iri: null })}><ArrowLeft />Model overview</Button>
+        <Button size="sm" variant="ghost" className="return-button" onClick={() => choose({ iri: null })}><ArrowLeft />{scope.kind === "aggregate" ? "Aggregate overview" : "Model overview"}</Button>
         <div className="selected-name"><span className="concept-glyph"><Box size={20} /></span><h3>{iriLabel({ iri })}</h3></div>
         <div className="iri-label" title="Class IRI"><Braces size={14} />Type identifier</div>
         <code className="iri-value">{iri}</code>
@@ -168,7 +171,7 @@ function ClassDetails({ model, iri, choose, children }: { readonly children: Rea
           </p>)}
       </section>
       {children}
-      <DomainDesign model={model} selection={iri} choose={choose} />
+      <Ownership selection={iri} choose={choose} />
       <PropertyList title="Attributes" properties={model.projection.dataProperties?.filter(p => p.domainIri === iri) ?? []} choose={choose} />
       <PropertyList title="Outgoing relationships" properties={objectProperties.filter(p => p.domainIri === iri)} choose={choose} />
       <PropertyList title="Incoming relationships" properties={objectProperties.filter(p => p.rangeIri === iri)} choose={choose} />
@@ -187,6 +190,8 @@ export function Inspector({ model, selection, choose, inferences }: {
   readonly inferences: Inferences | undefined;
   readonly model: Model; readonly selection: string | null; readonly choose: Choose;
 }) {
+  const { scope, key } = useNavigation();
+  const design = scope.kind !== "ontology" && selection === null;
   const property = model.projection.objectProperties?.find(p => p.iri === selection)
     ?? model.projection.dataProperties?.find(p => p.iri === selection);
   const individual = selection && model.projection.individuals?.includes(selection) && !model.projection.classes.includes(selection) && !property;
@@ -200,11 +205,12 @@ export function Inspector({ model, selection, choose, inferences }: {
     : individual ? terms.example.label : terms.type.label;
   return (
     <aside className="inspector" aria-label="Inspector">
-      <header className="inspector-header"><ListTree size={18} /><h2>{subject} inspector</h2></header>
-      <div className="inspector-body" key={selection}>
+      <header className="inspector-header"><ListTree size={18} /><h2>{design ? "Design" : subject} inspector</h2></header>
+      <div className="inspector-body" key={key + selection}>
         <ValidationPanel model={model} selection={selection} choose={choose} />
-        {selection === null && details}
-        {selection === null && <ModelOverview model={model} choose={choose} />}
+        {design && <DesignOverview model={model} />}
+        {!design && selection === null && details}
+        {!design && selection === null && <ModelOverview model={model} choose={choose} />}
         {property && <PropertyDetails model={model} property={property} choose={choose}>{details}</PropertyDetails>}
         {selection && individual && <><IndividualHeader iri={selection} choose={choose} />{details}</>}
         {selection !== null && !property && !individual && <ClassDetails model={model} iri={selection} choose={choose}>{details}</ClassDetails>}
