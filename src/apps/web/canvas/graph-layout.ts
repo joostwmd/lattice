@@ -48,7 +48,9 @@ export function graphElements({ projection, inferences }: {
   const ranksep = projection.dataProperties?.length ? 44 : properties.length ? 60 : 87;
   const overlapLabelWidth = 110;
   graph.setGraph({ rankdir: "TB", nodesep: properties.length ? 64 : overlapLabelWidth, ranksep, edgesep: 25 });
-  graph.setDefaultEdgeLabel(() => ({}));
+  // Keep the 10:1 ranking preference integral. Fractional cut weights can
+  // leave Dagre's network simplex without a valid replacement edge.
+  graph.setDefaultEdgeLabel(() => ({ weight: 10 }));
   const attributes = Map.groupBy(projection.dataProperties ?? [], field => field.domainIri);
   const rules = Map.groupBy(projection.rules ?? [], rule => rule.iri);
   const ids = new Map<string, string>();
@@ -81,7 +83,7 @@ export function graphElements({ projection, inferences }: {
     }).join(" ");
     const labelText = iriLabel({ iri }) + (cardinality ? "  " + cardinality : "");
     const width = Math.min(196, Math.max(72, 24 + labelText.length * 8));
-    graph.setEdge(v, w, { width, height: 28, labelpos: "c" }, name);
+    graph.setEdge(v, w, { width, height: 28, labelpos: "c", weight: 10 }, name);
     return { iri, domainIri, rangeIri, source, target, reversed, v, w, name, labelText };
   });
   // Reserve lanes for indirect links and their labels in the same layout.
@@ -97,7 +99,7 @@ export function graphElements({ projection, inferences }: {
     const name = ["inferred", kind, v, w].join("|");
     // Arrowheads distinguish derived type links. Only symmetric links need a text label.
     const label = kind === "subclass" ? "" : terms[kind].label;
-    graph.setEdge(v, w, { width: label.length * 8, height: label ? 20 : 0, labelpos: "c", weight: 0.1 }, name);
+    graph.setEdge(v, w, { width: label.length * 8, height: label ? 20 : 0, labelpos: "c", weight: 1 }, name);
     return [{ from, to, v, w, name, kind, label }];
   });
   layout(graph);

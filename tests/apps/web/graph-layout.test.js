@@ -90,3 +90,23 @@ test("a property pointing to a superclass leaves the hierarchy upright and point
   const endY = Number(coordinates.at(-1).split(" ").at(-1));
   expect(startY).toBeGreaterThan(endY);
 });
+
+test("the store layout handles inferred links alongside isolated member types and object properties", () => {
+  const [cart, item, digital, ebook, money, order, line, payment, physical, product] =
+    ["Cart","CartItem","DigitalProduct","Ebook","Money","Order","OrderLine","Payment","PhysicalProduct","Product"].map(name => "urn:" + name);
+  const projection = {
+    classes: [cart, item, digital, ebook, money, order, line, payment, physical, product],
+    subclassEdges: [{ child: digital, parent: product }, { child: ebook, parent: digital }, { child: physical, parent: product }],
+    disjointPairs: [[digital, physical]],
+    objectProperties: [
+      { iri: "urn:forProduct", domainIri: line, rangeIri: product },
+      { iri: "urn:hasLine", domainIri: order, rangeIri: line },
+      { iri: "urn:paysFor", domainIri: payment, rangeIri: order },
+    ],
+  };
+  const inferences = { subclassEdges: [{ child: ebook, parent: product }], disjointPairs: [[ebook, physical]], equivalentPairs: [] };
+  const { nodes, edges } = graphElements({ projection, inferences });
+  expect(nodes).toHaveLength(13);
+  expect(edges.filter(e => e.type === "inferred")).toHaveLength(2);
+  expect(nodes.every(n => Number.isFinite(n.position.x) && Number.isFinite(n.position.y))).toBe(true);
+});
