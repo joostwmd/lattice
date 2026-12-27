@@ -885,3 +885,41 @@ test("an invalid source or design cannot be extended through MCP", async () => {
   }
   expect(called).toBe(false);
 });
+
+test("MCP previews and saves the design example as one revision shared with the read-only canvas", async () => {
+  const project = fixture();
+  const original = readFileSync(new URL("../../../examples/online-store-design/.lattice/ontology.ttl", import.meta.url), "utf8")
+    .replaceAll("\n", "\r\n");
+  writeFileSync(project.file, original);
+  const validator = { async check() { return { ok: true, value: passed }; } };
+  const { url, mcpUrl } = await listen({ ...project, validator });
+  const client = await connect({ mcpUrl });
+  const read = async () => (await client.callTool({ name: "read_ontology", arguments: {} })).structuredContent;
+  const before = await read();
+  expect(before.coverageWarnings).toEqual([]);
+  expect(before.projection.contexts).toHaveLength(3);
+  const order = before.projection.aggregates.find(a => a.name === "Order");
+  const { reason: previous, ...fields } = order;
+  const change = { kind: "batch", changes: [
+    { kind: "defineContext", name: "Shipping", purpose: "Deliver orders." },
+    { kind: "updateContext", name: "Ordering", purpose: "Confirm an order." },
+    { ...fields, kind: "updateAggregate", invariants: ["Every line must have a price."] },
+  ] };
+  const proposal = { change, reason, expectedRevision: before.revision };
+  const preview = await client.callTool({ name: "preview_ontology_change", arguments: proposal });
+  expect(preview.structuredContent).toMatchObject({ canApply: true, report: passed });
+  expect(readFileSync(project.file, "utf8")).toEqual(original);
+  const expectedCandidateRevision = preview.structuredContent.candidateRevision;
+  const save = () => client.callTool({ name: "apply_ontology_change", arguments: { ...proposal, expectedCandidateRevision } });
+  expect((await save()).structuredContent.revision).toBe(expectedCandidateRevision);
+  expect((await save()).structuredContent.error.code).toBe("REVISION_CONFLICT");
+  const after = await read();
+  const model = await (await fetch(url + "/api/model")).json();
+  expect(model.revision).toBe(expectedCandidateRevision);
+  expect(model.projection).toEqual(after.projection);
+  expect(model.projection.contexts).toHaveLength(4);
+  expect(model.projection.contexts).toContainEqual({ name: "Shipping", purpose: "Deliver orders.", reason });
+  expect(model.projection.contexts).toContainEqual({ name: "Ordering", purpose: "Confirm an order.", reason });
+  expect(model.projection.aggregates).toContainEqual({ ...fields, invariants: change.changes[2].invariants, reason });
+  expect(readFileSync(project.file, "utf8")).toContain(original.slice(original.indexOf(":Cart lattice:aggregate"), original.indexOf(":Order lattice:aggregate")));
+});
