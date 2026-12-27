@@ -15,7 +15,7 @@ Use the cached `report` from `read_ontology` when present. For a missing report 
 
 For a question about the current model, answer from that snapshot and stop. For a proposed change, ask for a business example and a counterexample when intent is ambiguous. For example, a downloadable audiobook could be digital, while a boxed CD could be physical. Find out which meaning the store uses. Surface coverage warnings that affect the decision.
 
-For design discovery, identify where a term has a distinct meaning, who owns it, and which state must change together in a transaction. Name the bounded context, the aggregate and its existing root class. Express each invariant as a testable business rule. Confirm the boundary with the user. Subclass edges alone establish no ownership. Recorded invariants guide implementation and are outside the OWL check.
+For design discovery, identify where a term has a distinct meaning, who owns it, and which state must change together in a transaction. Start with the context's purpose. Leave undecided roles and rules open. Confirm the boundary with the user. Ownership and references come from explicit design decisions. Neither subclass edges nor properties establish them. Recorded invariants guide implementation and are outside the OWL check.
 
 ## Preview one decision
 
@@ -33,7 +33,9 @@ Call `preview_ontology_change` with the exact `expectedRevision`, a nonblank bus
 - For `addSubclass`, provide a new absolute `iri` and an existing `parentIri`. Use `addSubclassOf` with those same fields when the child already exists.
 - For `removeSubclassOf`, use the child as `iri` and its asserted parent as `parentIri`. Verify the pair in `projection.subclassEdges`. When a class has two disjoint parents, ask which classification reflects the business rule. A passing preview alone cannot decide which parent to keep.
 - For `addDisjointWith` or `removeDisjointWith`, use two existing class IRIs as `iri` and `otherIri`. Check `projection.disjointPairs` in either order. Confirm that no individual can belong to both classes before declaring them disjoint. Removing disjointness permits overlap under this rule alone and requires a business reason.
-- For `defineAggregate`, provide `context`, `name`, an existing `rootIri`, and a nonempty array of distinct `invariants`. An aggregate name and root each identify a single aggregate within their context.
+- Use `defineContext` with `name` and `purpose`, even before defining aggregates. Use `updateContext` to revise a saved purpose. An older aggregate may name a context without a saved purpose.
+- For `defineAggregate`, provide `context`, `name`, an existing `rootIri` and a list of distinct `invariants` (possibly empty). Within a context, each root and aggregate name is unique. Optional `members` use an existing class `iri` and `role` of `entity` or `valueObject`. An entity has one owner within its context. Value objects can be shared.
+- Each optional reference in `references` needs an existing `targetContext` and `targetRootIri`. Define targets first. For `updateAggregate`, read the current aggregate by context and root IRI, then supply the complete name, invariants, members and references. Empty lists clear previous decisions.
 
 Explain the proposed assertion changes, reason and validation result. If `canApply` is false or the check failed to finish, stop and explain the findings or failure. Leave unsupported proposals as explicit open decisions.
 
