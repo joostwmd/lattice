@@ -277,3 +277,104 @@ test("design errors reject a batch before reasoning or saving", async () => {
   expect(f.checks).toEqual([]);
   expect(f.snapshot().document).toBe(seed);
 });
+
+const legacy = readFileSync(new URL("../../fixtures/legacy-design.ttl", import.meta.url), "utf8");
+const checkout = readFileSync(new URL("../../../examples/online-store-design/.lattice/ontology.ttl", import.meta.url), "utf8");
+const order = { context: "Ordering", rootIri: ns + "Order" };
+const payment = { context: "Payments", rootIri: ns + "Payment" };
+const placed = { kind: "defineDomainEvent", iri: ns + "OrderPlaced", name: "OrderPlaced", ...order };
+const place = { kind: "defineCommand", iri: ns + "PlaceOrder", name: "PlaceOrder", ...order, emits: [placed.iri] };
+const pay = { kind: "defineCommand", iri: ns + "Pay", name: "Pay", ...payment, emits: [] };
+const collect = { kind: "defineReaction", iri: ns + "Collect", name: "Collect", eventIri: placed.iri, commandIri: pay.iri };
+
+test("migration and behavior form one reviewed revision and keep the legacy store's meaning", async () => {
+  const f = fixture(legacy);
+  const before = await f.read();
+  const migration = { kind: "migrateDesign" };
+  const change = batch([migration, placed, place, pay, collect]);
+  const preview = await f.preview(change);
+  expect(preview.ok).toBe(true);
+  expect(preview).toEqual(await f.preview(change));
+  expect(f.snapshot().document).toBe(legacy);
+  const result = await f.apply(change, preview.value.candidateRevision);
+  expect(result.value.revision).toBe(preview.value.candidateRevision);
+  expect(f.writes).toHaveLength(1);
+  const document = f.writes[0];
+  expect(document).toContain("<urn:lattice:subscribesTo> <" + placed.iri + ">");
+  expect(document).not.toContain('"version":2');
+  expect(document).not.toContain('"version":1');
+  expect(document.startsWith(legacy.slice(0, legacy.indexOf("lattice:design lattice:context")))).toBe(true);
+  const { projection, coverageWarnings } = await f.read();
+  expect(coverageWarnings).toEqual([]);
+  expect(projection).toMatchObject(before.projection);
+  expect(projection.commands).toHaveLength(2);
+  expect(projection.events).toHaveLength(1);
+  expect(projection.reactions[0]).toMatchObject({ eventIri: placed.iri, commandIri: pay.iri });
+  expect(projection.individuals).toBeUndefined();
+  expect((await f.apply(migration)).error.code).toBe("NO_LEGACY_DESIGN");
+  const renamed = await f.apply({ kind: "renameEntity", iri: order.rootIri, newIri: ns + "Purchase" });
+  expect(renamed.ok).toBe(true);
+  expect((await f.read()).projection.events[0].rootIri).toBe(ns + "Purchase");
+});
+
+test("an edit promotes only its required legacy records, and native identities survive updates", async () => {
+  const f = fixture(legacy);
+  expect((await f.apply(batch([placed, place, pay, collect]))).ok).toBe(true);
+  expect(f.writes[0]).toContain(":Cart lattice:aggregate");
+  const updated = await f.apply(batch([
+    { ...placed, kind: "updateDomainEvent", name: "Order accepted" },
+    { ...place, kind: "updateCommand", name: "Accept order" },
+    { ...collect, kind: "updateReaction", name: "Take payment" },
+  ]));
+  expect(updated.ok).toBe(true);
+  const { projection } = await f.read();
+  expect(projection.events[0].name).toBe("Order accepted");
+  expect(projection.commands.find(c => c.iri === place.iri).emits).toEqual([placed.iri]);
+  expect(projection.reactions[0].name).toBe("Take payment");
+  const drop = iri => ({ kind: "removeBehavior", iri });
+  for (const iri of [placed.iri, pay.iri]) expect((await f.apply(drop(iri))).error.code).toBe("ENTITY_REFERENCED");
+  expect((await f.apply(batch([drop(collect.iri), drop(place.iri), drop(placed.iri), drop(pay.iri)]))).ok).toBe(true);
+  expect((await f.read()).projection.reactions).toBeUndefined();
+});
+
+test("unknown endpoints, role conflicts and duplicate subscriptions fail before checking or saving", async () => {
+  const f = fixture(legacy);
+  for (const [change, code] of [
+    [{ ...placed, rootIri: ns + "Missing" }, "UNKNOWN_AGGREGATE"],
+    [{ ...placed, iri: order.rootIri }, "IRI_IN_USE"],
+    [place, "UNKNOWN_DOMAIN_EVENT"],
+    [batch([placed, collect]), "UNKNOWN_COMMAND"],
+    [batch([placed, { ...place, ...payment }]), "EVENT_OWNER_MISMATCH"],
+    [batch([placed, { ...place, emits: [placed.iri, placed.iri] }]), "DUPLICATE_BEHAVIOR"],
+    [batch([placed, pay, collect, { ...collect, name: "Another", iri: ns + "Another" }]), "DUPLICATE_REACTION"],
+    [batch([placed, { ...pay, kind: "updateCommand", iri: placed.iri }]), "UNKNOWN_BEHAVIOR"],
+    [batch([placed, place, { ...placed, kind: "updateDomainEvent", ...payment }]), "EVENT_OWNER_MISMATCH"],
+  ]) {
+    const result = await f.apply(change);
+    expect(result.error.code).toBe(code);
+  }
+  expect(f.checks).toHaveLength(0);
+  expect(f.writes).toHaveLength(0);
+  expect(f.snapshot().document).toBe(legacy);
+});
+
+test("native design statements are separate from business facts and malformed external edits fail closed", async () => {
+  const f = fixture(checkout);
+  const read = await f.read();
+  expect(read.coverageWarnings).toEqual([]);
+  expect(read.projection.classes).toHaveLength(10);
+  expect(read.projection.objectProperties).toHaveLength(3);
+  expect(read.projection.reactions.filter(r => r.eventIri === placed.iri)).toHaveLength(2);
+  for (const document of [
+    checkout + ":PlaceOrder a lattice:DomainEvent .",
+    checkout.replace("lattice:handledBy :OrderAggregate ;", ""),
+    checkout.replace("lattice:triggers :InitiatePayment", "lattice:triggers :OrderPlaced"),
+    checkout.replace("lattice:subscribesTo :OrderPlaced", "lattice:subscribesTo :Unknown"),
+    checkout + ":PlaceOrder lattice:handledBy :PaymentAggregate .",
+  ]) {
+    const invalid = fixture(document);
+    expect(await invalid.read()).toBeUndefined();
+    expect((await invalid.apply(pay)).ok).toBe(false);
+    expect(invalid.writes).toHaveLength(0);
+  }
+});

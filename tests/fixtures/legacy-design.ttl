@@ -1,0 +1,62 @@
+@prefix : <https://example.com/store#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix lattice: <urn:lattice:> .
+
+<https://example.com/store> a owl:Ontology .
+:Product a owl:Class .
+:DigitalProduct a owl:Class ;
+    rdfs:subClassOf :Product ;
+    owl:disjointWith :PhysicalProduct .
+:PhysicalProduct a owl:Class ;
+    rdfs:subClassOf :Product .
+:Ebook a owl:Class ; rdfs:subClassOf :DigitalProduct .
+:Order a owl:Class .
+:OrderLine a owl:Class .
+:Cart a owl:Class .
+:CartItem a owl:Class .
+:Money a owl:Class .
+:Payment a owl:Class .
+
+:hasLine a owl:ObjectProperty ; rdfs:domain :Order ; rdfs:range :OrderLine .
+:forProduct a owl:ObjectProperty ; rdfs:domain :OrderLine ; rdfs:range :Product .
+:quantity a owl:DatatypeProperty ; rdfs:domain :OrderLine ; rdfs:range xsd:integer .
+:paysFor a owl:ObjectProperty ; rdfs:domain :Payment ; rdfs:range :Order .
+
+lattice:context a owl:AnnotationProperty .
+lattice:aggregate a owl:AnnotationProperty .
+
+lattice:design lattice:context
+  """{"version":1,"name":"Catalog","purpose":"Describe the products customers can buy.","reason":"A catalog edit must leave past orders intact."}""",
+  """{"version":1,"name":"Ordering","purpose":"Turn a cart into an order at the agreed price.","reason":"Checkout owns the final quantities and prices."}""",
+  """{"version":1,"name":"Payments","purpose":"Collect payment for a confirmed order.","reason":"A customer can retry a payment without placing a new order."}""" .
+
+:Product lattice:aggregate """{
+  "version":2, "context":"Catalog", "name":"Product",
+  "invariants":[], "reason":"The catalog owns the product description."
+}""" .
+
+:Cart lattice:aggregate """{
+  "version":2, "context":"Ordering", "name":"Cart",
+  "members":[{"iri":"https://example.com/store#CartItem","role":"entity"},
+             {"iri":"https://example.com/store#Money","role":"valueObject"}],
+  "references":[{"targetContext":"Catalog","targetRootIri":"https://example.com/store#Product"}],
+  "invariants":[], "reason":"A customer can change items until checkout."
+}""" .
+
+:Order lattice:aggregate """{
+  "version":2, "context":"Ordering", "name":"Order",
+  "members":[{"iri":"https://example.com/store#OrderLine","role":"entity"},
+             {"iri":"https://example.com/store#Money","role":"valueObject"}],
+  "references":[{"targetContext":"Catalog","targetRootIri":"https://example.com/store#Product"}],
+  "invariants":["Each line has a positive quantity.","The order total equals the sum of its line totals."],
+  "reason":"The order and its lines must agree on the total whenever the order changes."
+}""" .
+
+:Payment lattice:aggregate """{
+  "version":2, "context":"Payments", "name":"Payment",
+  "references":[{"targetContext":"Ordering","targetRootIri":"https://example.com/store#Order"}],
+  "invariants":["A payment can only be captured once."],
+  "reason":"Each payment attempt has its own lifecycle."
+}""" .
