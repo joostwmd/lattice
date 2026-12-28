@@ -47,3 +47,27 @@ test("a refreshed model falls back to the closest remaining boundary", () => {
   expect(designMap({ projection: { aggregates: [product] } }).resolve(detail)).toEqual(project);
   expect(designMap({ projection: {} }).resolve(detail)).toEqual({ kind: "ontology" });
 });
+
+test("event views follow exact IRIs across contexts, including multiple subscribers and cycles", () => {
+  const paid = { iri: "urn:paid", name: "Paid", context: "Catalog", rootIri: product.rootIri };
+  const placed = { iri: "urn:placed", name: "Placed", context: "Ordering", rootIri: order.rootIri };
+  const place = { ...placed, iri: "urn:place", emits: [placed.iri] };
+  const collect = { ...paid, iri: "urn:collect", emits: [paid.iri] };
+  const close = { ...placed, iri: "urn:close", rootIri: cart.rootIri, emits: [] };
+  const reactions = [
+    { iri: "urn:one", eventIri: placed.iri, commandIri: collect.iri },
+    { iri: "urn:two", eventIri: placed.iri, commandIri: close.iri },
+    { iri: "urn:cycle", eventIri: paid.iri, commandIri: place.iri },
+  ];
+  const map = designMap({ projection: { ...projection, commands: [place, collect, close], events: [paid, placed], reactions } });
+  const scope = { kind: "event", eventIri: placed.iri };
+  expect(map.resolve(scope)).toEqual(scope);
+  expect(designMap({ projection }).resolve(scope)).toEqual(project);
+  const { published, incoming, commands } = map.behavior.inScope(aggregateScope(order));
+  expect(commands).toEqual([place]);
+  expect(published[0].publishers).toEqual([place]);
+  expect(published[0].subscribers.map(item => item.command)).toEqual([collect, close]);
+  expect(incoming.map(item => item.event)).toEqual([paid]);
+  expect(map.behavior.inScope(aggregateScope(cart)).published).toHaveLength(0);
+  expect(map.behavior.inScope(aggregateScope(cart)).incoming[0].event).toBe(placed);
+});

@@ -39,7 +39,7 @@ export function designLayout({ scope, map }: { readonly scope: Scope; readonly m
         for (const target of map.targets(item)) connect({ source, target: JSON.stringify([target.context]) });
       }
     }
-  } else if (scope.kind !== "ontology") {
+  } else if (scope.kind === "context" || scope.kind === "aggregate") {
     const items = map.contexts.find(c => c.name === scope.context)?.aggregates ?? [];
     for (const aggregate of items) {
       if (scope.kind === "aggregate" && aggregate.rootIri !== scope.rootIri) continue;
