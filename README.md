@@ -25,7 +25,7 @@ Stop the checkout’s instance with `docker compose -f docker/compose.dev.yaml d
 
 ### Explore the design example
 
-The [design store](examples/online-store-design/.lattice/ontology.ttl) adds three bounded contexts and four aggregates. To try it on a disposable copy, run from the repository root.
+The [design store](examples/online-store-design/.lattice/ontology.ttl) includes three bounded contexts, four aggregates and a checkout scenario. To try it on a disposable copy, run from the repository root.
 
 ```sh
 docker build -f docker/Dockerfile -t lattice:design .
@@ -39,6 +39,8 @@ docker run --rm --name lattice-design -p 127.0.0.1:14310:4310 -p 127.0.0.1:14311
 Open [the design canvas](http://127.0.0.1:14310). Select **Ordering → Order → OrderLine** to see who owns the line, which rules apply to the order and which ontology properties describe the line. **Full ontology** keeps the selected type. Use the back arrow to restore the previous selection and zoom, or a breadcrumb to move up. Searching for **Money** shows both uses of the same value object. **Ebook** has no design assignment and opens in the ontology.
 
 Arrows follow explicit aggregate references. At project level several references between the same contexts collapse into one arrow. A narrow screen shows the same links below each card. Projects without design decisions open on the ontology graph.
+
+Select **Explore events → OrderPlaced**. The Order aggregate handles **PlaceOrder**. Two subscribers react independently. Payments starts collection and the Cart aggregate archives the cart. Follow **PaymentReceived → OrderPaid** to see how Ordering learns about successful payment. Select an aggregate name to return to its design. Expand a command to see its reason.
 
 ### Validate the mounted ontology
 
@@ -138,6 +140,11 @@ The same `change` object works with `preview_ontology_change` and `apply_ontolog
 | `defineContext`, `updateContext` | `name`, `purpose` | Record or revise a responsibility, even before assigning any types. |
 | `defineAggregate` | `rootIri`, `context`, `name`, `invariants`, optional `members` and `references` | Set a boundary around an existing class. |
 | `updateAggregate` | Same fields, all three lists required | Replace the definition identified by context and root IRI. |
+| `migrateDesign` | No additional fields | Convert remaining legacy context and aggregate annotations to native RDF. |
+| `defineDomainEvent`, `updateDomainEvent` | `iri`, `name`, `context`, `rootIri` | Record a business fact and its publishing aggregate. |
+| `defineCommand`, `updateCommand` | `iri`, `name`, `context`, `rootIri`, `emits` | Identify the handling aggregate and possible event IRIs. Use an empty list if none are known. |
+| `defineReaction`, `updateReaction` | `iri`, `name`, `eventIri`, `commandIri` | Listen for an event and request a command. The handler identifies the subscriber. |
+| `removeBehavior` | `iri` | Remove an unreferenced command, event or reaction. |
 
 For a new project, start with an empty `.lattice/ontology.ttl` file. Use `addClass` for Product, DigitalProduct, PhysicalProduct and Ebook. Use `addSubclassOf` to place both categories under Product and Ebook under DigitalProduct. Finally, use `addDisjointWith` for the two categories. A missing file still returns `MODEL_MISSING`.
 
@@ -346,7 +353,57 @@ Each aggregate has a unique name and root within its context. Lattice checks the
 - Use `invariants: []` until rules are known. Recorded rules guide implementation. HermiT checks OWL axioms and cannot verify free-text rules or ownership.
 - Use `updateContext` to change the purpose. For `updateAggregate`, send all of `members`, `references` and `invariants`. An empty list clears that part. Review the diff and pass the preview's candidate revision when applying.
 
-Design decisions and reasons live in the same `ontology.ttl` as versioned JSON strings on declared OWL annotation properties. `urn:lattice:context` on `urn:lattice:design` holds a version 1 context. `urn:lattice:aggregate` on a root class holds a version 2 aggregate. Older unversioned aggregate records still open under their context name. Use `defineContext` to add a purpose to such a context. The read projection exposes `contexts` and `aggregates` when present. Class creation reasons remain in `urn:lattice:changeReason` and project as `classDecisions`.
+### Native RDF and migration
+
+The project keeps one `ontology.ttl` with a self-contained vocabulary under the reserved `urn:lattice:` prefix. Contexts, aggregates, commands, events and reactions are named OWL individuals. Object properties connect them. Annotations hold names, explanations, free-text rules and links to business class IRIs. For example, an aggregate uses `lattice:root :Order` to identify the class its root represents. The canvas keeps the design vocabulary out of the business type and example lists.
+
+Older projects with JSON context and aggregate annotations remain readable. Reading never migrates a file. To migrate the entire design, preview `{"kind":"migrateDesign"}` with a fresh revision and reason, inspect the diff and apply with `expectedCandidateRevision`. An ordinary design edit converts the records it changes and any legacy dependencies it needs. Original reasons survive migration. Legacy context names without a purpose can receive one later with `defineContext`. Unrelated ontology annotations, including class decisions and the edit log, retain their existing format.
+
+### Commands, domain events and subscriptions
+
+The read projection includes `commands`, `events` and `reactions` when present. A command requests work. An event describes something that happened. A reaction links one event to one command. For example, preview this batch against a fresh copy of the design store to model an alternative outcome.
+
+```json
+{
+  "kind": "batch",
+  "changes": [
+    {
+      "kind": "defineDomainEvent",
+      "iri": "https://example.com/store#PaymentDeclined",
+      "name": "PaymentDeclined",
+      "context": "Payments",
+      "rootIri": "https://example.com/store#Payment"
+    },
+    {
+      "kind": "updateCommand",
+      "iri": "https://example.com/store#InitiatePayment",
+      "name": "InitiatePayment",
+      "context": "Payments",
+      "rootIri": "https://example.com/store#Payment",
+      "emits": ["https://example.com/store#PaymentReceived", "https://example.com/store#PaymentDeclined"]
+    },
+    {
+      "kind": "defineCommand",
+      "iri": "https://example.com/store#RequestNewPaymentMethod",
+      "name": "RequestNewPaymentMethod",
+      "context": "Ordering",
+      "rootIri": "https://example.com/store#Order",
+      "emits": []
+    },
+    {
+      "kind": "defineReaction",
+      "iri": "https://example.com/store#RecoverCheckout",
+      "name": "Recover checkout",
+      "eventIri": "https://example.com/store#PaymentDeclined",
+      "commandIri": "https://example.com/store#RequestNewPaymentMethod"
+    }
+  ]
+}
+```
+
+Use fresh project IRIs for definitions. Names are unique per kind within each context. Define events before commands and reactions last in an ordered batch. Updates replace all fields at the same IRI. Remove reactions and detach emitted events before deleting their targets. A reaction can cross contexts. Each event and command pair has at most one reaction.
+
+Lattice checks explicit references and verifies that a command only emits events owned by its handling aggregate. OWLAPI checks the complete file's OWL 2 DL profile. HermiT checks consistency and class satisfiability, including disjoint design roles and the domains and ranges of the links. For example, a reaction that triggers an event instead of a command contradicts the vocabulary. OWL alone permits unknown links. These checks do not execute commands, simulate timing or promise successful delivery. The canvas follows one event at a time, including when reactions form cycles.
 
 ### Editing existing class relationships
 
