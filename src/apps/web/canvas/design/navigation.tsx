@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { useReactFlow, type Viewport } from "@xyflow/react";
-import { ArrowLeft, ChevronRight, Network } from "lucide-react";
+import { ArrowLeft, ChevronRight, Network, Radio } from "lucide-react";
 import type { Model } from "../model-client";
 import { designMap, type Scope } from "./map";
 
@@ -29,7 +29,7 @@ export function useCanvasNavigation({ projection, impossibleIris }: Pick<Model, 
       select({ iri });
       return;
     }
-    const source = { ...here, viewport: flow.getViewport() };
+    const source = flow.viewportInitialized ? { ...here, viewport: flow.getViewport() } : here;
     const previous = history.slice(-32, -1);
     const visited = previous.findLastIndex(item => JSON.stringify(item.scope) === JSON.stringify(next));
     if (visited >= 0 && !iri) setHistory(previous.slice(0, visited + 1));
@@ -55,6 +55,8 @@ export function useNavigation() {
 export function Breadcrumbs() {
   const { scope, map, open, back, canBack, iri } = useNavigation();
   if (!map.contexts.length) return null;
+  const behavior = map.behavior.inScope(scope);
+  const first = behavior.published[0]?.event ?? behavior.incoming[0]?.event;
   return (
     <nav className="design-nav" aria-label="Model navigation">
       {canBack && <button type="button" aria-label="Back to previous view" onClick={back}><ArrowLeft size={16} /></button>}
@@ -69,6 +71,11 @@ export function Breadcrumbs() {
         <ChevronRight size={14} />
         <button type="button" aria-current="page" onClick={() => open({ scope })}>{map.aggregate(scope)?.name}</button>
       </>}
+      {scope.kind === "event" && <>
+        <ChevronRight size={14} /><span aria-current="page">Domain events</span>
+      </>}
+      {first && scope.kind !== "event" && <button type="button" className="view-events"
+        onClick={() => open({ scope: { kind: "event", eventIri: first.iri } })}><Radio size={15} />Explore events</button>}
       {scope.kind === "ontology"
         ? <><ChevronRight size={14} /><span aria-current="page">Ontology</span></>
         : <button type="button" className="view-ontology" onClick={() => open({ scope: { kind: "ontology" }, iri })}>

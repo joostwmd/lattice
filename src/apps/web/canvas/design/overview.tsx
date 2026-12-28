@@ -5,6 +5,7 @@ import type { Model } from "../model-client";
 import { iriLabel } from "../iri-label";
 import { aggregateScope, roleIn } from "./map";
 import { useNavigation } from "./navigation";
+import { BehaviorIndex } from "./event-canvas";
 
 function TypeFinder({ model }: { readonly model: Model }) {
   const { open } = useNavigation();
@@ -49,6 +50,7 @@ export function DesignOverview({ model }: { readonly model: Model }) {
   const context = "context" in scope ? map.contexts.find(item => item.name === scope.context) : null;
   const aggregate = scope.kind === "aggregate" ? map.aggregate(scope) : null;
   const links = aggregate ? map.targets(aggregate) : context?.aggregates;
+  if (scope.kind === "event") return <BehaviorIndex />;
   return <>
     {aggregate ? <section className="inspector-section domain-design">
       <h3>Why these types belong together</h3><p>{aggregate.reason}</p>
@@ -67,6 +69,7 @@ export function DesignOverview({ model }: { readonly model: Model }) {
       </ul>
       <p className="muted">Each context defines its own terms. A reference connects it to a boundary it depends on.</p>
     </section>}
+    <BehaviorIndex />
     {links && <section className="inspector-section">
       <h3>{aggregate ? "References" : "Aggregates"}<span className="count">{links.length}</span></h3>
       <ul className="class-list">
