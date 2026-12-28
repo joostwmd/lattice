@@ -20,6 +20,14 @@ export const storedAggregate = z.union([
   z.strictObject({ version: z.literal(2), ...aggregateFields, reason: reasonSchema }),
 ]);
 
+const resource = { iri, name };
+const owned = { ...resource, context: name, rootIri: iri };
+const command = { ...owned, emits: z.array(iri).max(256) };
+const reaction = { ...resource, eventIri: iri, commandIri: iri };
+export const commandSchema = z.strictObject({ ...command, reason: reasonSchema });
+export const eventSchema = z.strictObject({ ...owned, reason: reasonSchema });
+export const reactionSchema = z.strictObject({ ...reaction, reason: reasonSchema });
+
 export const designSteps = [
   z.strictObject({ kind: z.literal("defineContext"), ...contextFields }),
   z.strictObject({ kind: z.literal("updateContext"), ...contextFields }),
