@@ -1,5 +1,6 @@
 import { LatticeError } from "../../domain/errors.js";
-import { aggregateProperty, previousDesignRecord } from "../design/design-mapper.js";
+import { aggregateProperty } from "../design/design-mapper.js";
+import { planDesign } from "../design/plan-design.js";
 import { Ontology, type OntologyState } from "../../domain/ontology/ontology.js";
 import { checkFact, factKey } from "../../domain/ontology/fact.js";
 import { ruleKey } from "../../domain/ontology/rule.js";
@@ -124,13 +125,29 @@ export function planEdit({ change, reason, statements }: {
   const added: Assertion[] = [];
   let rename: Rename | undefined;
   switch (change.kind) {
+    case "defineContext":
+    case "defineAggregate":
     case "updateContext":
     case "updateAggregate":
       ontology.apply({ change, reason });
-      return {
-        added: changeAssertions({ statements, change, reason }),
-        removed: [removal(previousDesignRecord({ statements, change }))],
-      };
+      return planDesign({ statements, change, reason });
+    case "defineCommand":
+    case "updateCommand":
+    case "defineDomainEvent":
+    case "updateDomainEvent":
+    case "defineReaction":
+    case "updateReaction":
+      if (change.kind.startsWith("define")) checkNewIri({ iri: change.iri, statements });
+      ontology.applyBehavior({ change, reason });
+      return planDesign({ statements, change, reason });
+    case "migrateDesign":
+    case "removeBehavior": {
+      if (change.kind === "removeBehavior") ontology.applyBehavior({ change, reason });
+      const design = planDesign({ statements, change, reason });
+      added.push(...design.added);
+      removed.push(...design.removed);
+      break;
+    }
     case "addIndividual":
       checkNewIri({ iri: change.iri, statements });
       added.push(named({ subject: change.iri, predicate: rdfType, value: owl + "NamedIndividual" }));

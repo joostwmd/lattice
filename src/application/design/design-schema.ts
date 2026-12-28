@@ -29,6 +29,11 @@ export const eventSchema = z.strictObject({ ...owned, reason: reasonSchema });
 export const reactionSchema = z.strictObject({ ...reaction, reason: reasonSchema });
 
 export const designSteps = [
+  z.strictObject({ kind: z.literal("migrateDesign") }),
+  z.strictObject({ kind: z.enum(["defineCommand", "updateCommand"]), ...command }),
+  z.strictObject({ kind: z.enum(["defineDomainEvent", "updateDomainEvent"]), ...owned }),
+  z.strictObject({ kind: z.enum(["defineReaction", "updateReaction"]), ...reaction }),
+  z.strictObject({ kind: z.literal("removeBehavior"), iri }),
   z.strictObject({ kind: z.literal("defineContext"), ...contextFields }),
   z.strictObject({ kind: z.literal("updateContext"), ...contextFields }),
   z.strictObject({ kind: z.literal("defineAggregate"), rootIri: iri, ...aggregateFields }),

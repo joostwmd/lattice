@@ -4,7 +4,8 @@ import { ruleAssertion } from "./rule-mapper.js";
 import { z } from "zod";
 import { LatticeError } from "../../domain/errors.js";
 import type { PropertyDecision } from "../../domain/ontology/property.js";
-import { aggregateProperty, contextProperty, designAssertion, readDesign } from "../design/design-mapper.js";
+import { aggregateProperty, contextProperty } from "../design/design-mapper.js";
+import type { DesignChange } from "../../domain/design/domain-design.js";
 import { reasonSchema } from "../design/design-schema.js";
 import type { ClassDecision, OntologyChange, RelationshipDecision, SubclassRemoval } from "../../domain/ontology/ontology.js";
 import type { Assertion, RdfStatement } from "../ports/turtle-parser.js";
@@ -33,13 +34,9 @@ const annotationProperties = {
   removeSubclassOf: removalProperty,
   addDisjointWith: relationshipProperty,
   removeDisjointWith: relationshipProperty,
-  defineAggregate: aggregateProperty,
-  updateAggregate: aggregateProperty,
-  defineContext: contextProperty,
-  updateContext: contextProperty,
 };
 export const editReason = "urn:lattice:editReason";
-const properties = new Set([...Object.values(annotationProperties), editReason]);
+const properties = new Set([...Object.values(annotationProperties), editReason, aggregateProperty, contextProperty]);
 const annotationType = owl + "AnnotationProperty";
 
 export const decisionSchema = z.strictObject({ iri: z.string(), reason: reasonSchema });
@@ -91,7 +88,6 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
   }
   return {
     ...(ruleDecisions.length ? { ruleDecisions } : {}),
-    ...readDesign({ statements }),
     ...(classDecisions.length ? { classDecisions } : {}),
     ...(propertyDecisions.length ? { propertyDecisions } : {}),
     ...(subclassRemovals.length ? { subclassRemovals } : {}),
@@ -101,7 +97,7 @@ export function readAnnotations({ statements }: { readonly statements: readonly 
 
 export function changeAssertions({ statements, change, reason }: {
   readonly statements: readonly RdfStatement[];
-  readonly change: OntologyChange;
+  readonly change: Exclude<OntologyChange, DesignChange>;
   readonly reason: string;
 }): Assertion[] {
   const assertions: Assertion[] = [];
@@ -115,11 +111,6 @@ export function changeAssertions({ statements, change, reason }: {
     assertions.push(ruleAssertion({ rule: change, statements }));
     const value = JSON.stringify({ rule: change, reason });
     assertions.push({ subject: change.iri, predicate: property, object: { kind: "literal", value } });
-    return assertions;
-  }
-  if (change.kind === "defineAggregate" || change.kind === "updateAggregate"
-      || change.kind === "defineContext" || change.kind === "updateContext") {
-    assertions.push(designAssertion({ change, reason }));
     return assertions;
   }
   const subject = change.iri;

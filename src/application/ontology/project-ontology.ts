@@ -1,4 +1,5 @@
 import type { Rule } from "../../domain/ontology/rule.js";
+import { readDesign } from "../design/design-mapper.js";
 import { readFacts, type FactObserver } from "./fact-mapper.js";
 import { readRules } from "./rule-mapper.js";
 import type { RdfStatement } from "../ports/turtle-parser.js";
@@ -36,9 +37,10 @@ export function projectOntology({ statements, onRule, onFact }: {
   const equivalents: RelationIndex = new Map();
   const disjoint: RelationIndex = new Map();
   const remaining: RdfStatement[] = [];
+  const design = readDesign({ statements });
 
   for (const statement of statements) {
-    if (isDesignAnnotation(statement)) continue;
+    if (design.consumed.has(statement) || isDesignAnnotation(statement)) continue;
     const { subject, predicate, object } = statement;
     if (subject.kind === "iri" && object.kind === "iri") {
       const from = subject.value;
@@ -85,6 +87,7 @@ export function projectOntology({ statements, onRule, onFact }: {
   return {
     projection: {
       ...facts,
+      ...design.projection,
       ...readAnnotations({ statements }),
       ...(rules.length ? { rules } : {}),
       ...(equivalents.size ? { equivalentPairs: orderedPairs({ index: equivalents }) } : {}),

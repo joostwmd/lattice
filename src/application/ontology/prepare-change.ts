@@ -17,6 +17,8 @@ export interface PreparationDependencies {
 }
 
 const editErrors = [
+  "UNKNOWN_DOMAIN_EVENT", "UNKNOWN_COMMAND", "UNKNOWN_BEHAVIOR", "DUPLICATE_BEHAVIOR",
+  "EVENT_OWNER_MISMATCH", "DUPLICATE_REACTION", "NO_LEGACY_DESIGN",
   "DUPLICATE_CONTEXT", "UNKNOWN_CONTEXT", "UNKNOWN_AGGREGATE", "OWNERSHIP_CONFLICT", "INVALID_AGGREGATE_REFERENCE",
   "UNKNOWN_INDIVIDUAL", "NOT_ASSERTED", "ENTITY_REFERENCED", "UNKNOWN_ENTITY", "FACT_ALREADY_ASSERTED",
   "INVALID_PROPERTY_RULE", "UNKNOWN_PROPERTY", "INVALID_INVERSE", "INVALID_EXPRESSION", "INVALID_RESTRICTION", "RULE_ALREADY_ASSERTED",
@@ -73,7 +75,7 @@ export async function prepareChange({ proposal, dependencies }: {
       removed.push(...edit.removed);
       if (edit.rename) renamed.push(edit.rename);
     }
-    // Reasoning ignores annotations. Check the actual final bytes for dangling design links too.
+    // Check explicit references on the final bytes before OWL's open-world reasoning.
     const final = parser.parse({ document: candidate.document });
     if (!final.ok) return final;
     Ontology.reconstitute(projectOntology({ statements: final.value }).projection);

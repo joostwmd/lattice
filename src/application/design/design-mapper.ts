@@ -1,46 +1,38 @@
 import { LatticeError } from "../../domain/errors.js";
 import type { Aggregate } from "../../domain/design/aggregate.js";
 import type { BoundedContext } from "../../domain/design/bounded-context.js";
-import type { DesignChange } from "../../domain/design/domain-design.js";
-import type { Assertion, RdfStatement } from "../ports/turtle-parser.js";
+import type { RdfStatement } from "../ports/turtle-parser.js";
 import { storedAggregate, storedContext } from "./design-schema.js";
+import { nativeDesign } from "./native-design.js";
 
 export const aggregateProperty = "urn:lattice:aggregate";
 export const contextProperty = "urn:lattice:context";
 const project = "urn:lattice:design";
 
+export function legacyRecords({ statements }: { readonly statements: readonly RdfStatement[] }) {
+  const contexts = statements.filter(s => s.predicate === contextProperty)
+    .map(statement => ({ statement, definition: contextRecord(statement) }));
+  const aggregates = statements.filter(s => s.predicate === aggregateProperty)
+    .map(statement => ({ statement, definition: aggregateRecord(statement) }));
+  return { contexts, aggregates };
+}
+
 export function readDesign({ statements }: { readonly statements: readonly RdfStatement[] }) {
-  const contexts: BoundedContext[] = [];
-  const aggregates: Aggregate[] = [];
-  for (const statement of statements) {
-    if (statement.predicate === contextProperty) contexts.push(contextRecord(statement));
-    if (statement.predicate === aggregateProperty) aggregates.push(aggregateRecord(statement));
-  }
+  const native = nativeDesign({ statements });
+  const legacy = legacyRecords({ statements });
+  const contexts = [...native.contexts, ...legacy.contexts.map(record => record.definition)];
+  const aggregates = [...native.aggregates, ...legacy.aggregates.map(record => record.definition)];
+  const { commands, events, reactions } = native;
   return {
-    ...(contexts.length ? { contexts } : {}),
-    ...(aggregates.length ? { aggregates } : {}),
+    consumed: native.consumed,
+    projection: {
+      ...(contexts.length ? { contexts } : {}),
+      ...(aggregates.length ? { aggregates } : {}),
+      ...(commands.length ? { commands } : {}),
+      ...(events.length ? { events } : {}),
+      ...(reactions.length ? { reactions } : {}),
+    },
   };
-}
-
-export function designAssertion({ change, reason }: { readonly change: DesignChange; readonly reason: string }): Assertion {
-  if ("rootIri" in change) {
-    const { context, name, invariants, members, references } = change;
-    const value = JSON.stringify({ version: 2, context, name, invariants, members, references, reason });
-    return { subject: change.rootIri, predicate: aggregateProperty, object: { kind: "literal", value } };
-  }
-  const value = JSON.stringify({ version: 1, name: change.name, purpose: change.purpose, reason });
-  return { subject: project, predicate: contextProperty, object: { kind: "literal", value } };
-}
-
-export function previousDesignRecord({ statements, change }: {
-  readonly statements: readonly RdfStatement[];
-  readonly change: DesignChange;
-}) {
-  const match = statements.find(s => "rootIri" in change
-    ? s.predicate === aggregateProperty && s.subject.value === change.rootIri && aggregateRecord(s).context === change.context
-    : s.predicate === contextProperty && contextRecord(s).name === change.name);
-  if (!match) throw new LatticeError({ code: "INVALID_DESIGN" });
-  return match;
 }
 
 function record({ subject, object }: RdfStatement): unknown {
