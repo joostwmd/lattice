@@ -9,7 +9,7 @@ import { validationReportSchema, type ValidationReport } from "../../application
 import { LatticeError } from "../../domain/errors.js";
 
 // Bump the format whenever the validation policy or extraction algorithm changes.
-const engine = "owlapi-5.1.20/hermit-1.4.5.519/lattice-v3";
+const engine = "owlapi-5.1.20/hermit-1.4.5.519/lattice-v4";
 const file = ".validation-cache.json";
 const limit = 512 * 1024;
 const schema = z.strictObject({

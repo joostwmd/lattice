@@ -52,8 +52,19 @@ final class Inferences {
         return result;
     }
 
+    // Reason over the complete file. Spend the business projection budget only
+    // on business types and their examples, excluding the design vocabulary.
+    private boolean design(OWLEntity entity) {
+        return entity.getIRI().toString().startsWith("urn:lattice:");
+    }
+
     private boolean visible(OWLClass c) {
-        return !c.isBuiltIn() && !impossible.contains(c);
+        return !c.isBuiltIn() && !impossible.contains(c) && !design(c);
+    }
+
+    private boolean designResource(OWLNamedIndividual individual) {
+        return ontology.classAssertionAxioms(individual).anyMatch(a ->
+            !a.getClassExpression().isAnonymous() && design(a.getClassExpression().asOWLClass()));
     }
 
     private boolean fits(Object item) throws IOException {
@@ -89,9 +100,10 @@ final class Inferences {
     }
 
     private boolean individuals() throws IOException {
-        var properties = ontology.objectPropertiesInSignature().filter(p -> !p.isBuiltIn()).sorted().toList();
+        var properties = ontology.objectPropertiesInSignature().filter(p -> !p.isBuiltIn() && !design(p)).sorted().toList();
         var attributes = ontology.dataPropertiesInSignature().filter(p -> !p.isBuiltIn()).sorted().toList();
         for (var individual : ontology.individualsInSignature().sorted().toList()) {
+            if (designResource(individual)) continue;
             if (--queriesLeft < 0) return false;
             var subject = individual.getIRI().toString();
             for (var type : reasoner.getTypes(individual, false).entities().filter(this::visible).sorted().toList()) {

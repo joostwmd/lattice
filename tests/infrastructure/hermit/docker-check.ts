@@ -66,6 +66,16 @@ function validate({ document, args = [], exit = 0 }: { readonly document: string
 try {
   const clean = validate({ document: "\uFEFF" + seed.replaceAll("\n", "\r\n") });
   assert.equal(clean.classSatisfiability, "passed");
+  const design = readFileSync(new URL("../../../examples/online-store-design/.lattice/ontology.ttl", import.meta.url), "utf8");
+  const checkout = validate({ document: design });
+  assert.equal(checkout.classSatisfiability, "passed");
+  assert.deepEqual(checkout.inferences, clean.inferences);
+  for (const conflict of [":PlaceOrder a lattice:DomainEvent .", ":RequestPayment lattice:triggers :OrderPlaced ."]) {
+    const result = validate({ document: design + conflict, exit: 1 });
+    assert.equal(result.profile, "passed");
+    assert.equal(result.consistency, "failed");
+    assert.equal(result.classSatisfiability, "not-run");
+  }
   assert.deepEqual(clean.unsatisfiableClasses, []);
   assert.deepEqual(clean.inferences, {
     subclassEdges: [{ child: ns + "Ebook", parent: ns + "Product" }],
