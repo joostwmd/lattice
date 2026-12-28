@@ -1,4 +1,5 @@
 import type { Aggregate } from "../design/aggregate.js";
+import { changeBehavior, checkBehavior, type Behavior, type BehaviorChange } from "../design/behavior.js";
 import type { BoundedContext } from "../design/bounded-context.js";
 import { DomainDesign, type DesignChange } from "../design/domain-design.js";
 import type { Fact } from "./fact.js";
@@ -23,7 +24,7 @@ type RelationshipChange =
 
 export type RelationshipDecision = RelationshipChange & { readonly reason: string };
 
-export interface OntologyState extends AssertedRelationships {
+export interface OntologyState extends AssertedRelationships, Behavior {
   readonly classes: readonly ConceptIri[];
   readonly objectProperties?: readonly ObjectProperty[] | undefined;
   readonly dataProperties?: readonly DataProperty[] | undefined;
@@ -62,6 +63,7 @@ export class Ontology {
   private readonly subclasses: Set<string>;
   private readonly disjoint: Set<string>;
   private readonly design: DomainDesign;
+  private behavior: Behavior;
 
   private constructor(state: OntologyState) {
     const { classes, subclassEdges, disjointPairs, aggregates } = state;
@@ -77,6 +79,13 @@ export class Ontology {
       if (!this.classes.has(decision.iri)) throw new LatticeError({ code: "INVALID_DESIGN" });
     }
     this.design = new DomainDesign({ classes: this.classes, contexts: state.contexts ?? [], aggregates: aggregates ?? [] });
+    this.behavior = state;
+    checkBehavior({ behavior: state, aggregates: aggregates ?? [] });
+  }
+
+  applyBehavior({ change, reason }: { readonly change: BehaviorChange; readonly reason: string }) {
+    if (!reason.trim()) throw new LatticeError({ code: "INVALID_USE_CASE_INPUT" });
+    this.behavior = changeBehavior({ behavior: this.behavior, aggregates: this.design.definitions(), change, reason });
   }
 
   static reconstitute(state: OntologyState) {

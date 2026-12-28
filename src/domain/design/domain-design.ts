@@ -36,6 +36,10 @@ export class DomainDesign {
     for (const aggregate of aggregates) this.checkReferences(aggregate);
   }
 
+  definitions(): readonly AggregateDefinition[] {
+    return [...this.aggregates.values()].flatMap(group => [...group.values()]);
+  }
+
   apply(change: DesignChange) {
     if (!("rootIri" in change)) return this.setContext({ context: change, update: change.kind === "updateContext" });
     checkAggregate({ definition: change, classes: this.classes });
