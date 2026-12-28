@@ -24,39 +24,148 @@
 :quantity a owl:DatatypeProperty ; rdfs:domain :OrderLine ; rdfs:range xsd:integer .
 :paysFor a owl:ObjectProperty ; rdfs:domain :Payment ; rdfs:range :Order .
 
-lattice:context a owl:AnnotationProperty .
-lattice:aggregate a owl:AnnotationProperty .
+# Lattice design vocabulary. Each project is self-contained.
+lattice:BoundedContext a owl:Class ;
+    owl:disjointWith lattice:Aggregate, lattice:Command, lattice:DomainEvent, lattice:Reaction .
+lattice:Aggregate a owl:Class ;
+    owl:disjointWith lattice:Command, lattice:DomainEvent, lattice:Reaction .
+lattice:Command a owl:Class ;
+    owl:disjointWith lattice:DomainEvent, lattice:Reaction .
+lattice:DomainEvent a owl:Class ;
+    owl:disjointWith lattice:Reaction .
+lattice:Reaction a owl:Class .
+lattice:inContext a owl:ObjectProperty ;
+    rdfs:domain lattice:Aggregate ;
+    rdfs:range lattice:BoundedContext .
+lattice:references a owl:ObjectProperty ;
+    rdfs:domain lattice:Aggregate ;
+    rdfs:range lattice:Aggregate .
+lattice:handledBy a owl:ObjectProperty ;
+    rdfs:domain lattice:Command ;
+    rdfs:range lattice:Aggregate .
+lattice:publishedBy a owl:ObjectProperty ;
+    rdfs:domain lattice:DomainEvent ;
+    rdfs:range lattice:Aggregate .
+lattice:emits a owl:ObjectProperty ;
+    rdfs:domain lattice:Command ;
+    rdfs:range lattice:DomainEvent .
+lattice:subscribesTo a owl:ObjectProperty ;
+    rdfs:domain lattice:Reaction ;
+    rdfs:range lattice:DomainEvent .
+lattice:triggers a owl:ObjectProperty ;
+    rdfs:domain lattice:Reaction ;
+    rdfs:range lattice:Command .
+lattice:name a owl:AnnotationProperty .
+lattice:purpose a owl:AnnotationProperty .
+lattice:reason a owl:AnnotationProperty .
+lattice:invariant a owl:AnnotationProperty .
+lattice:root a owl:AnnotationProperty .
+lattice:entity a owl:AnnotationProperty .
+lattice:valueObject a owl:AnnotationProperty .
 
-lattice:design lattice:context
-  """{"version":1,"name":"Catalog","purpose":"Describe the products customers can buy.","reason":"A catalog edit must leave past orders intact."}""",
-  """{"version":1,"name":"Ordering","purpose":"Turn a cart into an order at the agreed price.","reason":"Checkout owns the final quantities and prices."}""",
-  """{"version":1,"name":"Payments","purpose":"Collect payment for a confirmed order.","reason":"A customer can retry a payment without placing a new order."}""" .
+# Design decisions
+:CatalogContext a owl:NamedIndividual, lattice:BoundedContext ;
+    lattice:name "Catalog" ;
+    lattice:purpose "Describe the products customers can buy." ;
+    lattice:reason "A catalog edit must leave past orders intact." .
 
-:Product lattice:aggregate """{
-  "version":2, "context":"Catalog", "name":"Product",
-  "invariants":[], "reason":"The catalog owns the product description."
-}""" .
+:OrderingContext a owl:NamedIndividual, lattice:BoundedContext ;
+    lattice:name "Ordering" ;
+    lattice:purpose "Turn a cart into an order at the agreed price." ;
+    lattice:reason "Checkout owns the final quantities and prices." .
 
-:Cart lattice:aggregate """{
-  "version":2, "context":"Ordering", "name":"Cart",
-  "members":[{"iri":"https://example.com/store#CartItem","role":"entity"},
-             {"iri":"https://example.com/store#Money","role":"valueObject"}],
-  "references":[{"targetContext":"Catalog","targetRootIri":"https://example.com/store#Product"}],
-  "invariants":[], "reason":"A customer can change items until checkout."
-}""" .
+:PaymentsContext a owl:NamedIndividual, lattice:BoundedContext ;
+    lattice:name "Payments" ;
+    lattice:purpose "Collect payment for a confirmed order." ;
+    lattice:reason "A customer can retry a payment without placing a new order." .
 
-:Order lattice:aggregate """{
-  "version":2, "context":"Ordering", "name":"Order",
-  "members":[{"iri":"https://example.com/store#OrderLine","role":"entity"},
-             {"iri":"https://example.com/store#Money","role":"valueObject"}],
-  "references":[{"targetContext":"Catalog","targetRootIri":"https://example.com/store#Product"}],
-  "invariants":["Each line has a positive quantity.","The order total equals the sum of its line totals."],
-  "reason":"The order and its lines must agree on the total whenever the order changes."
-}""" .
+:ProductAggregate a owl:NamedIndividual, lattice:Aggregate ;
+    lattice:name "Product" ;
+    lattice:inContext :CatalogContext ;
+    lattice:root :Product ;
+    lattice:reason "The catalog owns the product description." .
 
-:Payment lattice:aggregate """{
-  "version":2, "context":"Payments", "name":"Payment",
-  "references":[{"targetContext":"Ordering","targetRootIri":"https://example.com/store#Order"}],
-  "invariants":["A payment can only be captured once."],
-  "reason":"Each payment attempt has its own lifecycle."
-}""" .
+:CartAggregate a owl:NamedIndividual, lattice:Aggregate ;
+    lattice:name "Cart" ;
+    lattice:inContext :OrderingContext ;
+    lattice:root :Cart ;
+    lattice:entity :CartItem ;
+    lattice:valueObject :Money ;
+    lattice:references :ProductAggregate ;
+    lattice:reason "A customer can change items until checkout." .
+
+:OrderAggregate a owl:NamedIndividual, lattice:Aggregate ;
+    lattice:name "Order" ;
+    lattice:inContext :OrderingContext ;
+    lattice:root :Order ;
+    lattice:entity :OrderLine ;
+    lattice:valueObject :Money ;
+    lattice:references :ProductAggregate ;
+    lattice:invariant "Each line has a positive quantity." ;
+    lattice:invariant "The order total equals the sum of its line totals." ;
+    lattice:reason "The order and its lines must agree on the total whenever the order changes." .
+
+:PaymentAggregate a owl:NamedIndividual, lattice:Aggregate ;
+    lattice:name "Payment" ;
+    lattice:inContext :PaymentsContext ;
+    lattice:root :Payment ;
+    lattice:references :OrderAggregate ;
+    lattice:invariant "A payment can only be captured once." ;
+    lattice:reason "Each payment attempt has its own lifecycle." .
+
+# Checkout and payment
+:PlaceOrder a owl:NamedIndividual, lattice:Command ;
+    lattice:name "PlaceOrder" ;
+    lattice:handledBy :OrderAggregate ;
+    lattice:emits :OrderPlaced ;
+    lattice:reason "Accept the prices and quantities agreed at checkout." .
+
+:OrderPlaced a owl:NamedIndividual, lattice:DomainEvent ;
+    lattice:name "OrderPlaced" ;
+    lattice:publishedBy :OrderAggregate ;
+    lattice:reason "The order is recorded. Payment is still outstanding." .
+
+:RequestPayment a owl:NamedIndividual, lattice:Reaction ;
+    lattice:name "Request payment" ;
+    lattice:subscribesTo :OrderPlaced ;
+    lattice:triggers :InitiatePayment ;
+    lattice:reason "Collect the confirmed order total once the order exists." .
+
+:InitiatePayment a owl:NamedIndividual, lattice:Command ;
+    lattice:name "InitiatePayment" ;
+    lattice:handledBy :PaymentAggregate ;
+    lattice:emits :PaymentReceived ;
+    lattice:reason "Attempt collection for the order. A successful charge records receipt." .
+
+:PaymentReceived a owl:NamedIndividual, lattice:DomainEvent ;
+    lattice:name "PaymentReceived" ;
+    lattice:publishedBy :PaymentAggregate ;
+    lattice:reason "The payment provider has confirmed the charge." .
+
+:RecordPayment a owl:NamedIndividual, lattice:Reaction ;
+    lattice:name "Record payment" ;
+    lattice:subscribesTo :PaymentReceived ;
+    lattice:triggers :MarkOrderPaid ;
+    lattice:reason "Ordering can release a paid order for fulfillment." .
+
+:MarkOrderPaid a owl:NamedIndividual, lattice:Command ;
+    lattice:name "MarkOrderPaid" ;
+    lattice:handledBy :OrderAggregate ;
+    lattice:emits :OrderPaid ;
+    lattice:reason "Record settlement on the order." .
+
+:OrderPaid a owl:NamedIndividual, lattice:DomainEvent ;
+    lattice:name "OrderPaid" ;
+    lattice:publishedBy :OrderAggregate ;
+    lattice:reason "The order is ready for fulfillment." .
+
+:CloseCheckout a owl:NamedIndividual, lattice:Reaction ;
+    lattice:name "Close checkout" ;
+    lattice:subscribesTo :OrderPlaced ;
+    lattice:triggers :ArchiveCart ;
+    lattice:reason "Keep the checkout snapshot without leaving purchased items in the active cart." .
+
+:ArchiveCart a owl:NamedIndividual, lattice:Command ;
+    lattice:name "ArchiveCart" ;
+    lattice:handledBy :CartAggregate ;
+    lattice:reason "Retire the checked-out cart so the next shopping session starts fresh." .

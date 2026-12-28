@@ -921,5 +921,19 @@ test("MCP previews and saves the design example as one revision shared with the 
   expect(model.projection.contexts).toContainEqual({ name: "Shipping", purpose: "Deliver orders.", reason });
   expect(model.projection.contexts).toContainEqual({ name: "Ordering", purpose: "Confirm an order.", reason });
   expect(model.projection.aggregates).toContainEqual({ ...fields, invariants: change.changes[2].invariants, reason });
-  expect(readFileSync(project.file, "utf8")).toContain(original.slice(original.indexOf(":Cart lattice:aggregate"), original.indexOf(":Order lattice:aggregate")));
+  expect(readFileSync(project.file, "utf8")).toContain(original.slice(original.indexOf(":CartAggregate a"), original.indexOf(":OrderAggregate a")));
+  expect(after.projection.reactions).toHaveLength(3);
+  const subscription = { kind: "defineReaction", iri: ns + "Notify", name: "Close on settlement",
+    eventIri: ns + "PaymentReceived", commandIri: ns + "ArchiveCart" };
+  const args = { expectedRevision: after.revision, reason, change: subscription };
+  const proposed = await client.callTool({ name: "preview_ontology_change", arguments: args });
+  expect(proposed.structuredContent.canApply).toBe(true);
+  expect((await read()).revision).toBe(after.revision);
+  const applied = await client.callTool({ name: "apply_ontology_change", arguments: {
+    ...args, expectedCandidateRevision: proposed.structuredContent.candidateRevision,
+  } });
+  const canvas = await (await fetch(url + "/api/model")).json();
+  expect(applied.structuredContent.revision).toBe(canvas.revision);
+  expect(canvas.projection.reactions).toHaveLength(4);
+  expect(canvas.projection).toEqual((await read()).projection);
 });
