@@ -61,6 +61,9 @@ test("event views follow exact IRIs across contexts, including multiple subscrib
   ];
   const map = designMap({ projection: { ...projection, commands: [place, collect, close], events: [paid, placed], reactions } });
   const scope = { kind: "event", eventIri: placed.iri };
+  const trace = { kind: "trace", commandIri: place.iri };
+  expect(map.resolve(trace)).toEqual(trace);
+  expect(designMap({ projection }).resolve(trace)).toEqual(project);
   expect(map.resolve(scope)).toEqual(scope);
   expect(designMap({ projection }).resolve(scope)).toEqual(project);
   const { published, incoming, commands } = map.behavior.inScope(aggregateScope(order));

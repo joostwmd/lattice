@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUpRight, Boxes, ChevronRight, Radio, Zap } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Boxes, ChevronRight, Radio, Route, Zap } from "lucide-react";
 import type { AggregateOwner, Command, Decision, DomainEvent } from "../../../../domain/design/behavior.js";
 import type { EventFlow } from "./behavior";
 import { aggregateScope } from "./map";
@@ -25,9 +25,12 @@ function EventLink({ event, label }: { readonly event: DomainEvent; readonly lab
 }
 
 function CommandDetails({ command }: { readonly command: Decision<Command> }) {
+  const { open } = useNavigation();
   return <details className="command-details">
     <summary title={command.iri}><Zap size={15} />{command.name}<ChevronRight size={14} /></summary>
     <p>{command.reason}</p>
+    <button type="button" className="trace-from-command"
+      onClick={() => open({ scope: { kind: "trace", commandIri: command.iri } })}><Route size={14} />Trace scenario</button>
   </details>;
 }
 

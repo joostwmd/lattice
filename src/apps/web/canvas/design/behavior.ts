@@ -27,7 +27,7 @@ export function behaviorMap({ commands = [], events = [], reactions = [] }: Beha
       incoming: flows.flatMap(({ event, subscribers }) => subscribers.filter(s => includes(s.command)).map(s => ({ ...s, event }))),
     };
   }
-  return { flows, byEvent, inScope };
+  return { flows, byCommand, byEvent, inScope };
 }
 
 export type EventFlow = ReturnType<typeof behaviorMap>["flows"][number];

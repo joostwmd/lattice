@@ -6,6 +6,7 @@ import { behaviorMap } from "./behavior";
 export type Scope =
   | { readonly kind: "project" }
   | { readonly kind: "event"; readonly eventIri: string }
+  | { readonly kind: "trace"; readonly commandIri: string }
   | { readonly kind: "context"; readonly context: string }
   | { readonly kind: "aggregate"; readonly context: string; readonly rootIri: string }
   | { readonly kind: "ontology" };
@@ -31,6 +32,7 @@ export function designMap({ projection }: Pick<Model, "projection">) {
   function resolve(scope: Scope): Scope {
     if (scope.kind === "ontology" || !contexts.length) return { kind: "ontology" };
     if (scope.kind === "event") return behavior.byEvent.has(scope.eventIri) ? scope : { kind: "project" };
+    if (scope.kind === "trace") return behavior.byCommand.has(scope.commandIri) ? scope : { kind: "project" };
     if (scope.kind === "project" || !names.has(scope.context)) return { kind: "project" };
     if (scope.kind === "aggregate" && !aggregate(scope)) return { kind: "context", context: scope.context };
     return scope;

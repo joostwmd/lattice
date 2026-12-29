@@ -1,0 +1,34 @@
+.design-nav .view-trace { margin-left: auto; font-size: 12px; color: var(--forest); }
+.design-nav .view-trace + :is(.view-events, .view-ontology) { margin-left: 10px; }
+.trace-from-command, .trace-start { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 560; }
+.trace-from-command { padding: 0 10px 10px; }
+.trace-from-command:hover { text-decoration: underline; }
+.trace-start { min-width: 0; color: var(--muted); white-space: nowrap; }
+.trace-start select { color: var(--forest); background: var(--paper); border: 1px solid var(--line); padding: 8px; border-radius: 6px; min-width: 0; max-width: 260px; }
+.scenario-canvas { flex: 1; min-height: 0; overflow: auto; padding: 24px 36px; background-color: var(--field);
+  background-image: radial-gradient(#cbd4c6 .8px, transparent .8px); background-size: 18px 18px; }
+.scenario-canvas ol { display: grid; max-width: 760px; margin: 0 auto; gap: 10px; }
+.scenario-canvas li { display: flex; align-items: center; min-width: 0; position: relative; }
+.trace-branch { flex: none; margin: 0 7px 0 -24px; color: #769180; }
+.trace-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  border: 1px solid #becbbc; border-radius: 9px; background: var(--paper); box-shadow: 0 2px 3px #193e3509;
+  text-align: left; overflow-wrap: anywhere; }
+.trace-row:hover { border-color: #638274; }
+.trace-row[aria-pressed=true] { border-color: var(--forest); box-shadow: 0 0 0 2px #8fb19a; }
+.trace-icon { flex: none; display: grid; place-items: center; height: 32px; width: 32px; border-radius: 8px; }
+.command .trace-icon { color: #284c6b; background: #eaf2f8; }
+.event .trace-icon { color: #dbe9ac; background: var(--forest); }
+.trace-row strong { display: block; font-size: 14px; font-weight: 620; }
+.trace-row small, .trace-owner { display: block; font-size: 11px; color: var(--muted); }
+.trace-owner { margin-left: auto; text-align: right; font-size: 12px; }
+.trace-owner small { font-weight: 570; color: #376652; }
+.trace-owner .cycle { color: #9c3118; }
+.trace-details .owner-link { margin-top: 14px; }
+.trace-notes { overflow-wrap: anywhere; }
+@media (max-width: 740px) {
+  .scenario-canvas { flex: none; padding: 16px; max-height: 58svh; }
+  .trace-row { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px; }
+  .trace-icon { grid-row: span 2; }
+  .trace-owner { margin: 0; text-align: left; font-size: 11px; }
+  .trace-branch { margin-right: 3px; margin-left: -13px; }
+}

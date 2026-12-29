@@ -3,11 +3,13 @@ import { Inspector } from "../inspector";
 import type { Model } from "../model-client";
 import { DesignGraph } from "./graph";
 import { EventCanvas } from "./event-canvas";
+import { ScenarioView } from "./scenario-view";
 import { roleIn } from "./map";
 import { Breadcrumbs, useNavigation } from "./navigation";
 
 export function DesignView({ model }: { readonly model: Model }) {
   const { scope, map, open, select, key, iri: selection } = useNavigation();
+  if (scope.kind === "trace") return <ScenarioView key={key + model.revision} commandIri={scope.commandIri} model={model} />;
   const aggregate = scope.kind === "aggregate" ? map.aggregate(scope) : undefined;
   const context = scope.kind === "context" ? map.contexts.find(c => c.name === scope.context) : undefined;
   const member = selection && aggregate && roleIn({ aggregate, iri: selection }) ? selection : null;

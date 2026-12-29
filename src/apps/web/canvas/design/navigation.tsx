@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { useReactFlow, type Viewport } from "@xyflow/react";
-import { ArrowLeft, ChevronRight, Network, Radio } from "lucide-react";
+import { ArrowLeft, ChevronRight, Network, Radio, Route } from "lucide-react";
 import type { Model } from "../model-client";
 import { designMap, type Scope } from "./map";
 
@@ -11,6 +11,7 @@ interface Destination {
 
 interface Location extends Destination {
   readonly viewport?: Viewport;
+  readonly step?: { readonly index: number; readonly revision: string };
 }
 
 export function useCanvasNavigation({ projection, impossibleIris }: Pick<Model, "projection"> & {
@@ -38,10 +39,14 @@ export function useCanvasNavigation({ projection, impossibleIris }: Pick<Model, 
   function select({ iri }: { readonly iri: string | null }) {
     setHistory([...history.slice(0, -1), { ...here, iri }]);
   }
+  function selectStep(step: NonNullable<Location["step"]>) {
+    setHistory([...history.slice(0, -1), { ...here, step }]);
+  }
   function back() {
     setHistory(history.slice(0, -1));
   }
-  return { scope, key, map, open, select, back, impossibleIris, canBack: history.length > 1, iri: here.iri ?? null, viewport: here.viewport };
+  return { scope, key, map, open, select, back, impossibleIris, canBack: history.length > 1,
+    iri: here.iri ?? null, viewport: here.viewport, step: here.step, selectStep };
 }
 
 type Navigation = ReturnType<typeof useCanvasNavigation>;
@@ -57,6 +62,9 @@ export function Breadcrumbs() {
   if (!map.contexts.length) return null;
   const behavior = map.behavior.inScope(scope);
   const first = behavior.published[0]?.event ?? behavior.incoming[0]?.event;
+  const start = scope.kind === "event"
+    ? behavior.published.find(flow => flow.event.iri === scope.eventIri)?.publishers[0]
+    : behavior.commands[0];
   return (
     <nav className="design-nav" aria-label="Model navigation">
       {canBack && <button type="button" aria-label="Back to previous view" onClick={back}><ArrowLeft size={16} /></button>}
@@ -74,7 +82,10 @@ export function Breadcrumbs() {
       {scope.kind === "event" && <>
         <ChevronRight size={14} /><span aria-current="page">Domain events</span>
       </>}
-      {first && scope.kind !== "event" && <button type="button" className="view-events"
+      {scope.kind === "trace" && <><ChevronRight size={14} /><span aria-current="page">Scenario trace</span></>}
+      {start && scope.kind !== "trace" && <button type="button" className="view-trace"
+        onClick={() => open({ scope: { kind: "trace", commandIri: start.iri } })}><Route size={15} />Trace scenario</button>}
+      {first && scope.kind !== "event" && scope.kind !== "trace" && <button type="button" className="view-events"
         onClick={() => open({ scope: { kind: "event", eventIri: first.iri } })}><Radio size={15} />Explore events</button>}
       {scope.kind === "ontology"
         ? <><ChevronRight size={14} /><span aria-current="page">Ontology</span></>
