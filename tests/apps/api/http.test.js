@@ -62,7 +62,8 @@ test("the canvas and tokenless MCP client see the same fresh projection on separ
   expect(await (await fetch(url)).text()).toBe("<title>Lattice</title>");
   const client = await connect({ mcpUrl });
   const { tools } = await client.listTools();
-  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology", "preview_ontology_change", "apply_ontology_change"]);
+  expect(tools.map(tool => tool.name)).toEqual(["read_ontology", "validate_ontology", "preview_ontology_change", "apply_ontology_change", "trace_scenario"]);
+  expect(tools[4].annotations.readOnlyHint).toBe(true);
   expect(tools[2].annotations.readOnlyHint).toBe(true);
   expect(tools[3].annotations.destructiveHint).toBe(true);
   expect(tools[0].annotations.readOnlyHint).toBe(true);
@@ -936,4 +937,34 @@ test("MCP previews and saves the design example as one revision shared with the 
   expect(applied.structuredContent.revision).toBe(canvas.revision);
   expect(canvas.projection.reactions).toHaveLength(4);
   expect(canvas.projection).toEqual((await read()).projection);
+});
+
+test("trace_scenario follows the displayed revision across contexts without running a validator or writing files", async () => {
+  const project = fixture();
+  const original = readFileSync(new URL("../../../examples/online-store-design/.lattice/ontology.ttl", import.meta.url));
+  writeFileSync(project.file, original);
+  let checks = 0;
+  const { url, mcpUrl } = await listen({ ...project, validator: { async check() { checks++; throw Error("unexpected check"); } } });
+  const client = await connect({ mcpUrl });
+  const model = await (await fetch(url + "/api/model")).json();
+  const commandIri = ns + "PlaceOrder";
+  const trace = args => client.callTool({ name: "trace_scenario", arguments: args });
+  const reply = await trace({ commandIri, expectedRevision: model.revision });
+  expect(reply.isError).toBe(false);
+  expect(reply.structuredContent).toMatchObject({ commandIri, project: model.project, revision: model.revision });
+  const { steps } = reply.structuredContent;
+  expect(steps.map(step => step.name)).toEqual([
+    "PlaceOrder", "OrderPlaced", "ArchiveCart", "InitiatePayment", "PaymentReceived", "MarkOrderPaid", "OrderPaid",
+  ]);
+  expect(steps[2]).toMatchObject({ parentIndex: 1, outcome: "no-events", reaction: { name: "Close checkout" } });
+  expect(steps[3]).toMatchObject({ parentIndex: 1, context: "Payments", rootIri: ns + "Payment", reaction: { name: "Request payment" } });
+  expect(steps.at(-1)).toMatchObject({ context: "Ordering", outcome: "no-subscribers" });
+  expect((await trace({ commandIri: ns + "OrderPlaced" })).structuredContent.error.code).toBe("UNKNOWN_COMMAND");
+  expect((await trace({ commandIri, extra: true })).isError).toBe(true);
+  expect(readFileSync(project.file)).toEqual(original);
+  writeFileSync(project.file, Buffer.concat([original, Buffer.from("\n# external edit")]));
+  expect((await trace({ commandIri, expectedRevision: model.revision })).structuredContent.error.code).toBe("REVISION_CONFLICT");
+  expect((await trace({ commandIri })).structuredContent.revision).not.toBe(model.revision);
+  expect(checks).toBe(0);
+  expect(readdirSync(project.modelDir)).toEqual(["ontology.ttl"]);
 });

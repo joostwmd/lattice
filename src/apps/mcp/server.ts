@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import manifest from "../../../package.json" with { type: "json" };
 import type { ReadOntologyArgs } from "../../application/use-cases/read-ontology/read-ontology.js";
 import { registerReadTool } from "./ontology/read-tool.js";
+import { registerTraceTool } from "./ontology/trace-tool.js";
 import { registerPreviewTool, type RunPreview } from "./ontology/preview-tool.js";
 import { registerApplyTool, type RunChange } from "./ontology/apply-tool.js";
 import { registerValidateTool, type RunValidation } from "./ontology/validate-tool.js";
@@ -21,5 +22,6 @@ export function createMcpServer({ project, dependencies, savedReport, validate, 
   registerValidateTool({ server, project, validate });
   registerPreviewTool({ server, project, preview });
   registerApplyTool({ server, project, apply });
+  registerTraceTool({ server, project, dependencies });
   return server;
 }
