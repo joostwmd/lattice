@@ -36,7 +36,7 @@ const messages = {
   UNKNOWN_CONTEXT: "Define this context before updating it.",
   UNKNOWN_AGGREGATE: "Choose an existing aggregate by context and root IRI.",
   UNKNOWN_DOMAIN_EVENT: "Define the event before emitting it or subscribing to it.",
-  UNKNOWN_COMMAND: "Define the command before targeting it from a reaction.",
+  UNKNOWN_COMMAND: "Choose an existing command by its full IRI.",
   UNKNOWN_BEHAVIOR: "Choose an existing definition of the same kind by its exact IRI.",
   DUPLICATE_BEHAVIOR: "Use a unique IRI and a distinct name per kind within a context. List each emitted event once.",
   EVENT_OWNER_MISMATCH: "A command can emit only events published by its handling aggregate.",
@@ -55,6 +55,7 @@ const messages = {
   VALIDATOR_FAILED: "The validator failed to produce a complete report.",
   VALIDATE_ONTOLOGY_FAILED: "Ontology validation failed unexpectedly.",
   READ_ONTOLOGY_FAILED: "The ontology read failed unexpectedly.",
+  TRACE_SCENARIO_FAILED: "The scenario could not be traced.",
 } as const;
 
 export type LatticeErrorCode = keyof typeof messages;
