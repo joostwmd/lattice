@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { OntologyState } from "../../../domain/ontology/ontology.js";
 import type { Result } from "../../execution/result.js";
-import type { LoadError, Revision } from "../../ports/ontology-repository.js";
-import type { ParseError } from "../../ports/turtle-parser.js";
+import type { Revision } from "../../ports/ontology-repository.js";
+import type { ProjectionFailure } from "../../ontology/load-projection.js";
 
 /** Project scope comes from the repository injected at startup. */
 export const readOntologyQuerySchema = z.strictObject({});
@@ -17,5 +17,5 @@ export interface ReadOntologyView {
   readonly validation: "not-run";
 }
 
-export type ReadFailure = LoadError | ParseError | "INVALID_DESIGN";
+export type ReadFailure = ProjectionFailure;
 export type ReadOntologyResult = Result<ReadOntologyView, ReadFailure | "INVALID_USE_CASE_INPUT">;
