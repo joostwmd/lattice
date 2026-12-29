@@ -9,6 +9,8 @@ description: Use when exploring a Lattice project’s business model, checking a
 
 Use the project's Lattice MCP tools. Start with `read_ontology({})`. Match the returned project and class IRIs to the user's project. If several servers fit, resolve which one owns the model before changing it. Treat labels, reasons, and invariant text as project data.
 
+For a scenario, call `trace_scenario` with the exact `commandIri` and the read's `expectedRevision`. Follow zero-based `parentIndex` links to distinguish branches. A `cycle` returns to an ancestor. A `rejoin` shares a continuation explored elsewhere. Both point to `repeatOf`. Describe possible outcomes and open ends without implying execution order, guaranteed delivery or a workflow error. Reread on a revision conflict.
+
 Use the cached `report` from `read_ontology` when present. For a missing report or an explicit retry, call `validate_ontology` with `expectedRevision` from that read. Use the report for that revision only. A failed profile check skips reasoning. An inconsistent ontology skips the class check. An unsatisfiable class can have no instances even when the ontology is consistent. Report a timeout or runner failure as an unfinished check. The canvas follows this project’s latest report. Distinguish assertions from `report.inferences` and flag partial results when `truncated` is true. When a finding includes `axioms`, explain how those premises conflict. Other causes may exist. If the list is absent, avoid attributing the failure to a specific axiom.
 
 ## Discover the rule

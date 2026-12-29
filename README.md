@@ -42,6 +42,20 @@ Arrows follow explicit aggregate references. At project level several references
 
 Select **Explore events → OrderPlaced**. The Order aggregate handles **PlaceOrder**. Two subscribers react independently. Payments starts collection and the Cart aggregate archives the cart. Follow **PaymentReceived → OrderPaid** to see how Ordering learns about successful payment. Select an aggregate name to return to its design. Expand a command to see its reason.
 
+### Trace a scenario
+
+Choose **Trace scenario**, then select **Ordering / PlaceOrder** under **Start from**. You can also expand a command in the event view and trace from there. Select **OrderPlaced** to see the two branches. **ArchiveCart** ends with no recorded events. **InitiatePayment** can lead through **PaymentReceived** and **MarkOrderPaid** to **OrderPaid**. The step inspector links to the owning aggregate, the previous step and possible next steps.
+
+Agents can call the read-only `trace_scenario` MCP tool with the following input. To pin the trace to the model you just read, also pass its SHA-256 `expectedRevision`.
+
+```json
+{ "commandIri": "https://example.com/store#PlaceOrder" }
+```
+
+The result includes the revision and a flat list of steps in depth-first order. Each step identifies its aggregate by context and root IRI. The starting command has a null `parentIndex`. Other steps point to the zero-based index of their predecessor. Subscriber commands include the reaction that requested them. Sibling order follows IRIs for repeatability and carries no timing guarantee.
+
+The trace stops a branch at a command with no recorded events, an event with no subscribers, a cycle back to an ancestor or a previously explored continuation. The latter two include the first step's index in `repeatOf` and differ by `outcome` (`cycle` or `rejoin`). Tracing follows explicit links on the displayed revision. It never runs commands, writes a scenario or asks HermiT to infer execution paths.
+
 ### Validate the mounted ontology
 
 Run a check inside the running instance. The image includes Java 17, OWLAPI 5.1.20, and HermiT 1.4.5.519.
@@ -448,7 +462,7 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | `src/apps/cli/main.ts` | Select the project and invoke the typed read or validation use case. |
 | `src/apps/local/` | Select one project, create its adapters and start both Hono listeners in one Bun process. |
 | `src/apps/api/` | Serve the read-only web assets, model and revision-matched validation report. |
-| `src/apps/mcp/` | Expose read, validate, preview and apply as MCP tools on a dedicated listener. |
+| `src/apps/mcp/` | Expose read, trace, validate, preview and apply as MCP tools on a dedicated listener. |
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
 | `src/application/` | Read, validate, preview and apply use cases, outbound ports, revision checks and shared RDF mapping. |
