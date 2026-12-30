@@ -1,67 +1,100 @@
 # Lattice
 
-Lattice lets a developer and a coding agent explore and change a project’s Turtle ontology. One Docker image runs the read-only canvas, a separate local MCP listener, and OWLAPI with HermiT. The CLI can also read and validate the same file.
+Lattice helps you and your coding agent agree on how a system should work before you implement it. Explore who owns an order, trace what happens after checkout, or check whether two business rules contradict each other.
 
-## Run the online store in Docker
+The model lives in one [Turtle file](examples/online-store-design/.lattice/ontology.ttl) at `.lattice/ontology.ttl`. It links business concepts to bounded contexts, aggregates, commands and events. You inspect the design on a read-only canvas. Your agent can preview and apply changes through the Model Context Protocol (MCP). You review the Git diff and decide what to commit.
 
-From this checkout, run
+[Quickstart](#quickstart) · [Connect an agent](#connect-a-coding-agent) · [Validation](#validate-the-mounted-ontology) · [Your own project](#use-your-own-project) · [Change reference](#model-changes-through-mcp) · [Development](#development)
 
-```sh
-docker compose -f docker/compose.dev.yaml up --build -d
-```
+## Quickstart
 
-Open [the canvas](http://127.0.0.1:4310). Compose builds `lattice:dev` and mounts only `examples/online-store/.lattice/` at `/model` with write access for MCP changes. The host owns `ontology.ttl` and Git. The next read sees the file directly, including edits made by replacing it on save. The canvas refreshes automatically and shows a read error if an edit breaks Turtle syntax.
-
-Read the same revision through the CLI or the browser's JSON endpoint.
+Run these commands from the repository root in a POSIX shell with Docker running. One image includes the canvas, MCP server, CLI and Java reasoner. The commands copy the [checkout example](examples/online-store-design/.lattice/ontology.ttl) to a temporary directory so you can experiment without changing the tracked example.
 
 ```sh
-docker compose -f docker/compose.dev.yaml run --rm --no-deps lattice read
-curl -sS http://127.0.0.1:4310/api/model
-```
-
-Compose publishes two loopback ports. Port `4310` serves the canvas and `GET /api/model`. Port `4311` serves Streamable HTTP at `POST /mcp`. Both check Host and Origin. Any local process that can reach MCP can read, validate and request edits without a credential. Keep the ports bound to loopback. For additional instances, give each project its own `LATTICE_HOST_PORT` and `LATTICE_MCP_HOST_PORT`.
-
-Stop the checkout’s instance with `docker compose -f docker/compose.dev.yaml down`. The model stays on the host.
-
-### Explore the design example
-
-The [design store](examples/online-store-design/.lattice/ontology.ttl) includes three bounded contexts, four aggregates and a checkout scenario. To try it on a disposable copy, run from the repository root.
-
-```sh
-docker build -f docker/Dockerfile -t lattice:design .
+docker build -f docker/Dockerfile -t lattice:dev .
 demo="$(mktemp -d)"
-cp -R examples/online-store-design/.lattice "$demo/"
-docker run --rm --name lattice-design -p 127.0.0.1:14310:4310 -p 127.0.0.1:14311:4311 \
+mkdir "$demo/.lattice"
+cp examples/online-store-design/.lattice/ontology.ttl "$demo/.lattice/"
+docker run --rm -d --name lattice-checkout \
+  -p 127.0.0.1:4310:4310 -p 127.0.0.1:4311:4311 \
   -e LATTICE_PROJECT_NAME=online-store-design \
-  --mount "type=bind,source=$demo/.lattice,target=/model" lattice:design
+  --mount "type=bind,source=$demo/.lattice,target=/model" lattice:dev
 ```
 
-Open [the design canvas](http://127.0.0.1:14310). Select **Ordering → Order → OrderLine** to see who owns the line, which rules apply to the order and which ontology properties describe the line. **Full ontology** keeps the selected type. Use the back arrow to restore the previous selection and zoom, or a breadcrumb to move up. Searching for **Money** shows both uses of the same value object. **Ebook** has no design assignment and opens in the ontology.
+Open [the canvas](http://127.0.0.1:4310). Only `$demo/.lattice/` is mounted into the container, at `/model`. The canvas refreshes when the file changes and shows a read error if an edit breaks Turtle syntax.
 
-Arrows follow explicit aggregate references. At project level several references between the same contexts collapse into one arrow. A narrow screen shows the same links below each card. Projects without design decisions open on the ontology graph.
+Keep both ports bound to loopback. The web listener serves the canvas and `GET /api/model` on port `4310`. The MCP listener accepts Streamable HTTP at `/mcp` on port `4311`. Both check Host and Origin. **Any local process with access to MCP can request edits without a credential.**
 
-Select **Explore events → OrderPlaced**. The Order aggregate handles **PlaceOrder**. Two subscribers react independently. Payments starts collection and the Cart aggregate archives the cart. Follow **PaymentReceived → OrderPaid** to see how Ordering learns about successful payment. Select an aggregate name to return to its design. Expand a command to see its reason.
+When you’re done, run `docker stop lattice-checkout`. Docker removes the container. Your copy stays in `$demo` until the temporary directory is cleaned up.
 
 ### Trace a scenario
 
-Choose **Trace scenario**, then select **Ordering / PlaceOrder** under **Start from**. You can also expand a command in the event view and trace from there. Select **OrderPlaced** to see the two branches. **ArchiveCart** ends with no recorded events. **InitiatePayment** can lead through **PaymentReceived** and **MarkOrderPaid** to **OrderPaid**. The step inspector links to the owning aggregate, the previous step and possible next steps.
+Choose **Trace scenario** and select **Ordering / PlaceOrder** under **Start from**. Select **OrderPlaced** to see two independent reactions to the same event.
 
-Agents can call the read-only `trace_scenario` MCP tool with the following input. To pin the trace to the model you just read, also pass its SHA-256 `expectedRevision`.
+```text
+PlaceOrder → OrderPlaced
+             ├─ Close checkout  → ArchiveCart
+             └─ Request payment → InitiatePayment
+                                  └─ PaymentReceived
+                                     └─ Record payment → MarkOrderPaid → OrderPaid
+```
+
+One subscriber archives the cart. The other asks Payments to collect the order total. If the charge succeeds, **PaymentReceived** tells Ordering to mark the order paid. Select a step to inspect its owner, the reason for the reaction and where the flow can go next.
+
+The trace follows the links recorded in the model. **ArchiveCart** has no recorded events and **OrderPaid** has no recorded subscribers. Neither endpoint signals an error. Tracing never runs commands, charges a customer or guarantees delivery order.
+
+### Explore the design example
+
+- **Ordering → Order → OrderLine** shows who owns a line and which rules apply to the order. **Full ontology** keeps the selected type so you can inspect its properties. Use the back arrow to restore the previous selection and zoom, or a breadcrumb to move up.
+- **Explore events → OrderPlaced** shows its publisher and subscribers. Expand a command to read its reason or start a trace. Select an aggregate name to open its design.
+- Search for **Money** to see the same value object in Cart and Order. **Ebook** has no design assignment and opens in the ontology.
+
+Arrows follow explicit aggregate references. At project level several references between the same contexts collapse into one arrow. A narrow screen shows the same links below each card. Projects without design decisions open on the ontology graph.
+
+## Connect a coding agent
+
+With the quickstart container running, register the dedicated MCP listener in Codex.
+
+```sh
+codex mcp add lattice-checkout --url http://127.0.0.1:4311/mcp
+```
+
+Start a fresh session and try this prompt.
+
+> Use lattice-checkout to read the model and trace PlaceOrder at that revision. Which subscribers react to OrderPlaced, and how does Ordering learn that payment succeeded? Leave the model unchanged.
+
+| Tool | When to use it |
+| --- | --- |
+| `read_ontology` | Get the project, revision, model and any completed report for those bytes. |
+| `trace_scenario` | Follow the possible commands and events from a starting command. |
+| `validate_ontology` | Run a fresh OWLAPI and HermiT check against the saved model. |
+| `preview_ontology_change` | Review a proposed diff, validation report and candidate revision without saving. |
+| `apply_ontology_change` | Recheck and save a valid change. Pass the reviewed hash as `expectedCandidateRevision`. |
+
+For guided modeling, copy [the discovery skill](skills/lattice-discovery/SKILL.md) to `.agents/skills/lattice-discovery/SKILL.md` in your project and invoke `$lattice-discovery` in a fresh session there. Registering the MCP listener and installing the skill are separate steps. The [standalone demo](#try-a-standalone-project) includes the skill.
+
+### Trace through MCP
+
+Call `trace_scenario` with the full command IRI. To trace the snapshot you just read, include the `revision` from `read_ontology` as `expectedRevision`. A stale revision returns `REVISION_CONFLICT`.
 
 ```json
 { "commandIri": "https://example.com/store#PlaceOrder" }
 ```
 
-The result includes the revision and a flat list of steps in depth-first order. Each step identifies its aggregate by context and root IRI. The starting command has a null `parentIndex`. Other steps point to the zero-based index of their predecessor. Subscriber commands include the reaction that requested them. Sibling order follows IRIs for repeatability and carries no timing guarantee.
+The result contains the revision and a flat list of steps in depth-first order. Each step identifies its aggregate by context and root IRI. The starting command has a null `parentIndex`. Other steps point to the zero-based index of their predecessor. Subscriber commands include the reaction that requested them. Sibling order follows IRIs for repeatability.
 
-The trace stops a branch at a command with no recorded events, an event with no subscribers, a cycle back to an ancestor or a previously explored continuation. The latter two include the first step's index in `repeatOf` and differ by `outcome` (`cycle` or `rejoin`). Tracing follows explicit links on the displayed revision. It never runs commands, writes a scenario or asks HermiT to infer execution paths.
+A branch ends when a command has no recorded events or an event has no subscribers. A step that revisits an ancestor (`cycle`) or joins a previously explored path (`rejoin`) also ends the branch. Its `outcome` identifies the case and `repeatOf` points to the first occurrence.
 
-### Validate the mounted ontology
+## Validate the mounted ontology
 
-Run a check inside the running instance. The image includes Java 17, OWLAPI 5.1.20, and HermiT 1.4.5.519.
+Lattice checks explicit design links, such as whether a command and the events it emits belong to the same aggregate. OWLAPI checks the OWL 2 DL profile. HermiT checks whether the axioms can hold together and identifies classes that could never have an instance. Free-text rules such as “Each line has a positive quantity” still need implementation and tests.
+
+Compare the canvas model with a CLI read, then run a fresh check inside the quickstart container. The image includes Java 17, OWLAPI 5.1.20 and HermiT 1.4.5.519.
 
 ```sh
-docker compose -f docker/compose.dev.yaml exec -T lattice lattice validate
+curl -fsS http://127.0.0.1:4310/api/model
+docker exec lattice-checkout lattice read
+docker exec lattice-checkout lattice validate
 ```
 
 To check a specific revision, append `--expected-revision <sha256>`. Lattice hashes the original file bytes, checks that revision, and passes the same snapshot to a fresh Java process. A completed report carries the revision, OWL 2 DL profile status, consistency status, class satisfiability status, and findings. An inconsistent ontology skips the class check. An unsatisfiable named class can occur in an otherwise consistent ontology. The CLI writes completed reports to stdout and exits 0 when all stages pass, or 1 for findings. Input and runner failures produce a JSON error on stderr. Invalid command arguments exit 2.
@@ -72,7 +105,7 @@ On startup the server restores a matching completed check or validates the saved
 
 The read-only canvas refreshes automatically and shows **Validating…** while it waits for a report matching the displayed revision. Select an impossible type in the inspector to focus its node. A failed check stays visible until a retry or edit. Use `validate_ontology` to retry explicitly. The Docker image includes HermiT. Running the server directly requires the Java runner at the configured image path for validation.
 
-To run the reasoning fixtures against the built image:
+With Bun installed, run the reasoning fixtures against the built image.
 
 ```sh
 bun tests/infrastructure/hermit/docker-check.ts lattice:dev
@@ -94,19 +127,32 @@ The same Java process extracts consequences after checking consistency. The brow
 
 Look under `report.inferences` for `subclassEdges`, `equivalentPairs`, `disjointPairs`, `individualTypes` and `objectAssertions`. When present, `sameIndividuals` and `dataAssertions` show additional identities and typed values returned by HermiT. The runner omits explicit facts, built-in classes and impossible classes. A failed profile or consistency check skips extraction. Extraction stops at 512 entries, 128 KiB of entries or 4,096 reasoner queries. When `truncated` is true the result is partial. The existing process timeout and output limit still apply.
 
-### Connect a coding agent
+## Use your own project
 
-For Codex, point the project’s MCP entry at the dedicated listener. Replace any previous entry that pointed at port 4310 or used a bearer token. Use distinct names and ports for simultaneous projects.
+Build `lattice:dev` as shown in the [quickstart](#quickstart). Stop the quickstart container to reuse ports `4310` and `4311`, or choose a separate pair of host ports for each project.
+
+1. Copy [docker/compose.yaml](docker/compose.yaml) to your project root as `compose.yaml`. The Compose file uses the locally built image.
+2. Place your model at `.lattice/ontology.ttl`. An empty file works for a new model. Add `.lattice/.validation-cache.json*` to `.gitignore` and track the Turtle file in Git.
+3. Run `LATTICE_PROJECT_NAME=my-project docker compose up -d` from that root. For custom ports, set `LATTICE_HOST_PORT` and `LATTICE_MCP_HOST_PORT` in the same shell command or in the project's `.env`.
+4. [Connect your agent](#connect-a-coding-agent) using a distinct server name and the project's MCP port. Check the project name returned by `read_ontology` before editing. Review changes with `git diff -- .lattice/ontology.ttl`.
+
+Use `docker compose down` to stop the project. The file stays on the host.
+
+### Run the online store in Docker
+
+For just the four product classes, the developer Compose file mounts [the small store](examples/online-store/.lattice/ontology.ttl) directly from this checkout. **MCP edits here change the tracked example.** This model opens on the ontology graph and has no commands to trace. Run from the repository root with the default ports free.
 
 ```sh
-codex mcp add lattice-online-store --url http://127.0.0.1:4311/mcp
+docker compose -f docker/compose.dev.yaml up --build -d
+docker compose -f docker/compose.dev.yaml exec -T lattice lattice read
+docker compose -f docker/compose.dev.yaml exec -T lattice lattice validate
 ```
 
-For an existing project, copy [the discovery skill](skills/lattice-discovery/SKILL.md) to `.agents/skills/lattice-discovery/SKILL.md` in the project root. Start a fresh session there and invoke `$lattice-discovery`. The demo includes the skill automatically. Connecting the MCP endpoint and loading the skill are separate steps.
+Open [the canvas](http://127.0.0.1:4310) to inspect the results. Stop this instance with `docker compose -f docker/compose.dev.yaml down`.
 
 ### Try a standalone project
 
-After building the image, create a disposable Git repository. The command copies the current store example, Compose file and skill into a new directory and creates a baseline commit there. If you have been experimenting with the example, those edits also appear in the copy.
+With `lattice:dev`, Bun and Git available, create a disposable Git repository. The script copies the current [small store](examples/online-store/.lattice/ontology.ttl), Compose file and discovery skill, then creates a baseline commit in the new repo. Local edits to the example are included. The script refuses to overwrite an existing directory.
 
 ```sh
 bun run demo
@@ -117,11 +163,13 @@ codex mcp add lattice-demo --url http://127.0.0.1:4321/mcp
 
 Open [the disposable store](http://127.0.0.1:4320) and start Codex in its directory. Ask the agent to use `lattice-demo` to check whether the store can have an Ebook. If the example declares Ebook under both disjoint categories, the canvas flags the impossible class. For a passing exercise, start with the [clean seed](tests/fixtures/online-store.ttl) in the disposable project.
 
-Ask the agent to add Audiobook under DigitalProduct because the store now sells downloadable audiobooks. Inspect the new class on the canvas and run `git diff -- .lattice/ontology.ttl` on the host. To use another project, copy [docker/compose.yaml](docker/compose.yaml) next to its `.lattice/` directory, set `LATTICE_PROJECT_NAME`, and run `docker compose up -d` there.
+Ask the agent to add Audiobook under DigitalProduct because the store now sells downloadable audiobooks. Inspect the new class on the canvas and run `git diff -- .lattice/ontology.ttl` on the host. Stop the demo with `docker compose down` from its directory.
 
-### Model changes through MCP
+## Model changes through MCP
 
 The same `change` object works with `preview_ontology_change` and `apply_ontology_change`. Use absolute IRIs and supply a business reason for each change.
+
+Jump to [example facts](#test-a-scenario-without-saving), [object properties](#object-properties), [data properties](#data-properties), [restrictions](#cardinality-and-logical-restrictions), [aggregate ownership](#contexts-and-aggregate-ownership), [RDF migration](#native-rdf-and-migration) or [commands and events](#commands-domain-events-and-subscriptions).
 
 | Change kind | Fields | Effect |
 |---|---|---|
@@ -199,7 +247,7 @@ With `negative: true`, object and data facts use standard `owl:NegativePropertyA
 
 ### Test a scenario without saving
 
-On the clean store fixture, send the following to `preview_ontology_change` using the revision from `read_ontology`.
+Use a preview to test a hypothetical fact against the OWL rules. For example, could one book be both an Ebook and a PhysicalProduct? On the [clean store fixture](tests/fixtures/online-store.ttl), send the following to `preview_ontology_change` using the revision from `read_ontology`.
 
 ```json
 {
@@ -417,7 +465,7 @@ The read projection includes `commands`, `events` and `reactions` when present. 
 
 Use fresh project IRIs for definitions. Names are unique per kind within each context. Define events before commands and reactions last in an ordered batch. Updates replace all fields at the same IRI. Remove reactions and detach emitted events before deleting their targets. A reaction can cross contexts. Each event and command pair has at most one reaction.
 
-Lattice checks explicit references and verifies that a command only emits events owned by its handling aggregate. OWLAPI checks the complete file's OWL 2 DL profile. HermiT checks consistency and class satisfiability, including disjoint design roles and the domains and ranges of the links. For example, a reaction that triggers an event instead of a command contradicts the vocabulary. OWL alone permits unknown links. These checks do not execute commands, simulate timing or promise successful delivery. The canvas follows one event at a time, including when reactions form cycles.
+Lattice checks explicit references and verifies that a command only emits events owned by its handling aggregate. OWLAPI checks the complete file's OWL 2 DL profile. HermiT checks consistency and class satisfiability, including disjoint design roles and the domains and ranges of the links. For example, a reaction that triggers an event instead of a command contradicts the vocabulary. OWL alone permits unknown links. These checks do not execute commands, simulate timing or promise successful delivery. Use **Explore events** to inspect one event at a time or [trace a scenario](#trace-a-scenario) to follow all the branches.
 
 ### Editing existing class relationships
 
@@ -465,13 +513,13 @@ The CLI runs once and exits. Success writes a JSON view to stdout. Failures writ
 | `src/apps/mcp/` | Expose read, trace, validate, preview and apply as MCP tools on a dedicated listener. |
 | `src/apps/web/` | Private Bun workspace for the canvas, including React dependencies, shadcn components and Vite configuration. The root `bun run build:web` delegates to this workspace and writes `dist/web/`. |
 | `docker/` | Build and run the local image. The developer Compose file extends the standalone runtime definition. |
-| `src/application/` | Read, validate, preview and apply use cases, outbound ports, revision checks and shared RDF mapping. |
-| `src/domain/` | Class and property identity, asserted relationships, aggregate boundaries and invariants. |
+| `src/application/` | Read, trace, validate, preview and apply use cases, outbound ports, revision checks and shared RDF mapping. |
+| `src/domain/` | Class and property identity, asserted relationships, aggregate boundaries, command and event ownership, and scenario tracing. |
 | `src/infrastructure/filesystem/` | Read exact bytes, hash before decoding UTF-8, and save under a revision lock. |
 | `src/infrastructure/hermit/` | Bounded Java subprocess adapter. The flat `runner/` directory holds its Maven manifest and Java entry point. |
 | `src/infrastructure/turtle/` | Parse Turtle and serialize new assertions through N3. |
 
-The [store fixture](examples/online-store/.lattice/ontology.ttl) declares four classes. Ebook is a direct subclass of DigitalProduct. DigitalProduct and PhysicalProduct are direct subclasses of Product and form one explicit disjoint pair.
+The [clean store fixture](tests/fixtures/online-store.ttl) declares four classes. Ebook is a direct subclass of DigitalProduct. DigitalProduct and PhysicalProduct are direct subclasses of Product and form one explicit disjoint pair.
 
 A successful read must report the revision, the asserted projection, any coverage warnings, and `validation: "not-run"`. It must leave the project directory byte-for-byte intact. Missing input and malformed Turtle have distinct error codes.
 
@@ -488,4 +536,6 @@ const result = await new ReadOntology({
 
 The [UseCase base class](src/application/execution/use-case.ts) validates the input before calling the operation's handler. A schema mismatch returns a failed `Result` with code `INVALID_USE_CASE_INPUT`. Expected repository and syntax failures also travel in `Result.error`. Each [LatticeError](src/domain/errors.ts) serializes to a stable code and public message. An unexpected exception rejects the read with `READ_ONTOLOGY_FAILED` and retains its cause for diagnostics.
 
-The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). Its mapper includes named classes, explicit subclass and disjointness relationships, object and data properties with one named domain and a supported range, supported rules, individuals and asserted facts. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
+The [read operation](src/application/use-cases/read-ontology/read-ontology.ts) takes a repository and Turtle parser through [application-owned ports](src/application/ports/). The [shared projection](src/application/ontology/load-projection.ts) includes classes, relationships, properties, rules, individuals, asserted facts and any design decisions. Coverage warnings identify omitted predicates and unsupported property definitions. The read itself reports `validation: "not-run"`. The [validation operation](src/application/use-cases/validate-ontology/validate-ontology.ts) returns a separate report for an exact snapshot.
+
+The [trace use case](src/application/use-cases/trace-scenario/trace-scenario.ts) loads the same projection, checks the optional revision and calls the [domain traversal](src/domain/design/trace-scenario.ts). The canvas calls that same function on its displayed projection. Both paths use the recorded links without calling HermiT or saving a scenario.
